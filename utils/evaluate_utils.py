@@ -2415,8 +2415,12 @@ def evaluate_transcripts(df):
 
 
 def even_out_snrs(df: pd.DataFrame) -> pd.DataFrame:
+    print("Check if df has even SNR distribution...")
     if has_even_snrs(df):
+        print("...even SNR distribution")
         return df
+    print("...UNEVEN SNR distribution")
+
     by_snr = {
         snr: [audio_path_group for _, audio_path_group in snr_group.groupby("audio_path")]
         for snr, snr_group in df.groupby("snr")
