@@ -175,13 +175,6 @@ def evaluate_individual_run(config: InferenceConfig,
         with open(file_name_df_creation_summary, "w", encoding="utf-8") as file:
              json.dump(tmp, file, indent=4)
 
-    # check for missing rows
-    d = get_dataset(config.data.test_split)
-
-    expected_df_len = len(d) * config.runs_per_sample
-    if expected_df_len != len(df_single_run):
-        print(f"Dataframe is missing rows! Expected {expected_df_len}, got {len(df_single_run)}.")
-    del d
     summary = get_summary(df=df_single_run, dataset_type=config.data.test_split.dataset_type)
 
     metrics = ["avg_logprob", "wer_machine", "wer_machine_kw", "machine_transcripts_len"]

@@ -44,12 +44,14 @@ class Evaluator:
     def __init__(self, runs: list[dict], save_at: str):
         self.runs = runs
         self.df = merge_dataset_from_multiple_runs(runs)
-        self.save_at = indi_eval_folder / save_at
+        self.save_dir = indi_eval_folder / save_at
 
         if not self.save_at.exists():
             self.save_at.mkdir(parents=True, exist_ok=True)
+        if not self.save_dir.exists():
+            self.save_dir.mkdir(parents=True, exist_ok=True)
 
-        with open(self.save_at / "models.json", 'w') as f:
+        with open(self.save_dir / "models.json", 'w') as f:
             json.dump(self.runs, f, indent=4)
 
     def plot_wer(self):
@@ -58,7 +60,7 @@ class Evaluator:
             trans_col="machine_transcript_kw",
             ref_col="reference_kw",
             shifting_attribute="name",
-            output_path=self.save_at)
+            output_path=self.save_dir)
 
     def plot_corr(self):
         boxplot_corr_per_listener(
@@ -67,14 +69,14 @@ class Evaluator:
             model="whisper",
             model_type="",
             shifting_attribute="name",
-            output_path=self.save_at)
+            output_path=self.save_dir)
 
     def plot_training_progress(self):
         barplot_finetuning_progress(
             df=self.df[["reference_kw", "machine_transcript_kw_est", "name", "snr"]],
             col_label="foo",
             shifting_attribute="name",
-            output_path=self.save_at)
+            output_path=self.save_dir)
 
     def calculate_stoi_corr(self):
         with open("stoi_data/grid_bc_stoi.json") as f:
@@ -89,18 +91,26 @@ class Evaluator:
 
         print(c)
 
-    def plot_metric_distribution(self, metric_column: str):
+    def plot_metric_distribution(self, metric_column: str, remove_outliers, save_as=None, y_lim_top=None):
         def kw_recognized(x):
-            return [t == r for t,r in zip(x["kw_tmp"], x["human_transcript_kw"])]
+            return [(h==r)==(m==r) for m,h,r in zip(x["kw_tmp"], x["human_transcript_kw"], x["reference_kw"])]
         kw_column = "machine_transcript_kw_est" if "kw_est" in metric_column else "machine_transcript_kw_from_time_align"
 
         self.df["kw_tmp"] = self.df[kw_column]
-        self.df["correctly_recognized"] = self.df[["kw_tmp", "human_transcript_kw"]].apply(kw_recognized, axis=1)
+        self.df["correctly_recognized"] = self.df[["kw_tmp", "human_transcript_kw", "reference_kw"]].apply(kw_recognized, axis=1)
         self.df.drop(("kw_tmp"), axis=1)
 
-        heatmap(self.df, col_label=metric_column)
+        heatmap(self.df,
+                col_label=metric_column,
+                remove_outliers=remove_outliers,
+                save_as=self.save_dir/save_as if save_as else None,
+                y_lim_top=y_lim_top,
+                )
+
+    def plot_metric_distribution_macro_to_human_wer(self, metric_column: str):
 
 
+        violin_plot_macro(self.df, metric_column)
 
 
 
@@ -149,7 +159,17 @@ def compare_graphs():
          "restricted_vocab": False, },
     ]
     e = Evaluator(runs, save_at="wip")
-    e.plot_metric_distribution(metric_column="entropy_kw_est")
+    e.plot_metric_distribution(metric_column="entropy_kw_est", remove_outliers=True,
+                               #save_as="entropy_distribution.png",
+                               )
+    e.plot_metric_distribution(metric_column="tad_kw", remove_outliers=True,
+                               # save_as="TAD_distribution.png",
+                               y_lim_top=1,
+                               )
+
+    e.plot_metric_distribution_macro_to_human_wer("mtd")
+
+
 
     if False:
         plot_x_to_snr(df=df,

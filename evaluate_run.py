@@ -75,6 +75,7 @@ def evaluate_run(path: Path, device: torch.device | None = None):
         # exit()
 
         if config.forced_alignment:
+            print("Evaluate forced alignment...")
             evaluate_forced_alignment_run(config=config, df_forced_alignment_run=df, restrict_vocab=restrict_vocab, output_path=config.output_path)
         else:
             if config.data.test_split.dataset_type in ["grid", "grid_bc"]:

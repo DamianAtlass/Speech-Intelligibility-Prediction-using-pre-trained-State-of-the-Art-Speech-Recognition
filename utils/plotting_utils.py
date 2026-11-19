@@ -948,9 +948,9 @@ def heatmap(
         df: pd.DataFrame,
         y_axis_label: str = None,
         col_label: str | None = None,
-        shifting_attribute: str = "model_type",
-        shifting_attribute_label = None,
-        output_path: Path = None, ):
+        remove_outliers: bool = False,
+        save_as: Path|None = None,
+        y_lim_top=None):
 
     df = df[~df[col_label].isna()]
 
@@ -963,7 +963,7 @@ def heatmap(
     df["snr_pos"] = df["snr"].map(snr_positions)
 
     # Define metric bins
-    y_bins = 30
+    y_bins = 60
     x_bins = [
             np.arange(-0.5, len(x_labels) + 0.5, 1),
             y_bins
@@ -971,48 +971,77 @@ def heatmap(
 
     fig, axs = plt.subplots(
         2, 3,
-        figsize=(15, 10),
+        figsize=(20, 10),
         layout="constrained"
     )
     def make_subplot(
-            ax,
+            ax: matplotlib.axes._axes.Axes,
             df: pd.DataFrame,
             y_label: str,
-            correct: bool):
-
+            correct: bool,
+            ):
+        from matplotlib.colors import LogNorm
 
         # Incorrectly recognized
         df = df[~df[col_label].isna()]
         in_correct = df[df["correctly_recognized"] == correct]
         ax.set_xticks(positions)
 
-        ax.hist2d(
+        hist = ax.hist2d(
             x=in_correct["snr_pos"],
             y=in_correct[col_label],
             bins=x_bins,
             cmap="Greens" if correct else "Reds",
             alpha=1,
-            cmin=0,
         )
+        ax.set_ylim(top=y_lim_top)
+
+        plt.colorbar(hist[3], ax=ax, label="Number of observations")
 
         ax.set_xticklabels(x_labels)
 
-        ax.set_xlabel("SNR")
+        ax.set_xlabel(y_axis_label)
         ax.set_ylabel(col_label)
-        ax.set_title(f"{"Correct" if correct else "Incorrect"} word ({y_label}))")
+        ax.set_title(f"{"Correctly" if correct else "Incorrectly"} recognized word ({y_label}))")
 
         ax.grid(axis="x", alpha=0.3)
-        #plt.tight_layout()
+
 
     for i in range(3):
         df_copy = df.copy()
         df_copy[col_label] = df_copy[col_label].apply(lambda x: x[i])
+
         df_copy["correctly_recognized"] = df_copy["correctly_recognized"].apply(lambda x: x[i])
+
+
+        selector = np.abs(stats.zscore(df_copy[col_label])) < 3
+        df_copy = df_copy[selector]
         make_subplot(axs[0,i], df_copy, correct=False, y_label=grid_kw_labels[i])
 
         make_subplot(axs[1,i], df_copy, correct=True, y_label=grid_kw_labels[i])
-    plt.show()
 
+    if save_as:
+        plt.savefig(save_as)
+    else:
+        plt.show()
+
+def violin_plot_macro(df: pd.DataFrame, metric_column: str, save_as: str):
+    c = Counter(df["wer_human_kw"])
+    x_labels = [f"{round(o.item(), 2)}\n({c[o]})" for o in np.sort(df["wer_human_kw"].unique())]
+
+    sns.violinplot(x=df["wer_human_kw"], y=df[metric_column])
+
+    plt.xlabel("Human WER")
+    plt.ylabel(get_label(metric_column, l="short"))
+    plt.title(f"{get_label(metric_column)} per WER of human listeners")
+    plt.xticks(labels=x_labels, ticks=range(len(x_labels)))
+
+    plt.grid(axis="x", alpha=0.3)
+
+    if save_as:
+        plt.savefig(save_as)
+    else:
+        plt.show()
 
 class PredictorPlots:
     labels = {
