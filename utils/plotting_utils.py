@@ -1053,12 +1053,33 @@ def violin_plot_macro(df: pd.DataFrame, metric_column: str, save_as: str):
     c = Counter(df["wer_human_kw"])
     x_labels = [f"{round(o.item(), 2)}\n({c[o]})" for o in np.sort(df["wer_human_kw"].unique())]
 
-    sns.violinplot(x=df["wer_human_kw"], y=df[metric_column])
+    plt.figure(figsize=(7,5))
+    sns.violinplot(
+        x=df["wer_human_kw"],
+        y=df[metric_column]
+    )
 
-    plt.xlabel("Human WER")
+    regr = stats.linregress(df["wer_human_kw"], df[metric_column])
+
+    x = np.arange(len(x_labels))
+    y = regr.intercept + regr.slope * np.sort(df["wer_human_kw"].unique())
+
+    # Draw regression line
+    plt.plot(
+        x,
+        y,
+        color="red",
+        linestyle="--",
+        marker="o",
+        label="Regression line",
+    )
+
+    plt.xlabel("Human WERand number of observations")
     plt.ylabel(get_label(metric_column, l="short"))
     plt.title(f"{get_label(metric_column)} per WER of human listeners")
     plt.xticks(labels=x_labels, ticks=range(len(x_labels)))
+    plt.tight_layout()
+
 
     plt.grid(axis="x", alpha=0.3)
 
