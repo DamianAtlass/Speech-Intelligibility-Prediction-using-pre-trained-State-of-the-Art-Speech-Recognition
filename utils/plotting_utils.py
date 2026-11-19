@@ -951,11 +951,17 @@ def heatmap(
         df: pd.DataFrame,
         y_axis_label: str = None,
         col_label: str | None = None,
-        remove_outliers: bool = False,
+        remove_outliers: list[bool] = None,
         save_as: Path|None = None,
-        y_lim_top=None):
-
+        y_lim_top=None,
+        vmax=None|list,
+        y_bins = None,
+        ):
+    remove_outliers = remove_outliers if isinstance(remove_outliers, list) else [False, False]
+    y_lim_top = y_lim_top if isinstance(y_lim_top, list) else [None, None]
+    vmax = vmax if isinstance(vmax, list) else [None, None]
     df = df[~df[col_label].isna()]
+    y_bins = [(o if o is not None else 60) for o in y_bins] if isinstance(y_bins, list) else [60, 60]
 
     # Create evenly spaced x-axis positions
     x_labels = get_x_labels(df["snr"].unique())
@@ -964,13 +970,6 @@ def heatmap(
     snr_positions = {snr: pos for pos, snr in enumerate(sorted(df["snr"].unique()))}
 
     df["snr_pos"] = df["snr"].map(snr_positions)
-
-    # Define metric bins
-    y_bins = 60
-    x_bins = [
-            np.arange(-0.5, len(x_labels) + 0.5, 1),
-            y_bins
-        ]
 
     fig, axs = plt.subplots(
         2, 3,
@@ -982,13 +981,25 @@ def heatmap(
             df: pd.DataFrame,
             y_label: str,
             correct: bool,
+            y_bins,
+            vmax=None,
+            remove_outliers: bool = False,
+            y_lim_top: bool|None = False,
             ):
         from matplotlib.colors import LogNorm
+        if remove_outliers:
+            selector = np.abs(stats.zscore(df[col_label])) < 3
+            df = df[selector]
 
         # Incorrectly recognized
         df = df[~df[col_label].isna()]
         in_correct = df[df["correctly_recognized"] == correct]
         ax.set_xticks(positions)
+
+        x_bins = [
+            np.arange(-0.5, len(x_labels) + 0.5, 1),
+            y_bins
+        ]
 
         hist = ax.hist2d(
             x=in_correct["snr_pos"],
@@ -996,6 +1007,7 @@ def heatmap(
             bins=x_bins,
             cmap="Greens" if correct else "Reds",
             alpha=1,
+            vmax=vmax,
         )
         ax.set_ylim(top=y_lim_top)
 
@@ -1005,7 +1017,7 @@ def heatmap(
 
         ax.set_xlabel(y_axis_label)
         ax.set_ylabel(col_label)
-        ax.set_title(f"{"Correctly" if correct else "Incorrectly"} recognized word ({y_label}))")
+        ax.set_title(f"{"Correctly" if correct else "Incorrectly"} recognized word ({y_label})")
 
         ax.grid(axis="x", alpha=0.3)
 
@@ -1019,9 +1031,18 @@ def heatmap(
 
         selector = np.abs(stats.zscore(df_copy[col_label])) < 3
         df_copy = df_copy[selector]
-        make_subplot(axs[0,i], df_copy, correct=False, y_label=grid_kw_labels[i])
+        for n, c in zip(range(2), [False, True]):
 
-        make_subplot(axs[1,i], df_copy, correct=True, y_label=grid_kw_labels[i])
+            make_subplot(axs[n, i],
+                         df_copy.copy(),
+                         correct=c,
+                         y_label=grid_kw_labels[i],
+                         vmax=vmax[n],
+                         remove_outliers=remove_outliers[n],
+                         y_lim_top=y_lim_top[n],
+                         y_bins=y_bins[n] if isinstance(y_bins[n], int) else y_bins[n][i],
+                         )
+
 
     if save_as:
         plt.savefig(save_as)

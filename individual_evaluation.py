@@ -3,7 +3,7 @@ from pathlib import Path
 from utils.paths import PROJECT_ROOT
 from utils.new_config_dataclass import load_config
 from utils.evaluate_utils import get_data, PredictionManager, get_results_dir, get_inference_type, CorrelationManager, corr_or_mut, evaluate_transcripts
-from utils.plotting_utils import plot_wer_to_snr, boxplot_corr_per_listener, plot_x_to_snr, barplot_finetuning_progress, heatmap
+from utils.plotting_utils import plot_wer_to_snr, boxplot_corr_per_listener, plot_x_to_snr, barplot_finetuning_progress, heatmap, violin_plot_macro
 import torch
 import pandas as pd
 import json
@@ -89,7 +89,14 @@ class Evaluator:
 
         print(c)
 
-    def plot_metric_distribution(self, metric_column: str, remove_outliers, save_as=None, y_lim_top=None):
+    def plot_metric_distribution(self,
+                                 metric_column: str,
+                                 remove_outliers: list[bool] = False,
+                                 y_bins=None,
+                                 save_as=None,
+                                 y_lim_top=None,
+                                 max_value_in_bin: None | list = None,
+                                 ):
         def kw_recognized(x):
             return [(h==r)==(m==r) for m,h,r in zip(x["kw_tmp"], x["human_transcript_kw"], x["reference_kw"])]
         kw_column = "machine_transcript_kw_est" if "kw_est" in metric_column else "machine_transcript_kw_from_time_align"
@@ -103,12 +110,12 @@ class Evaluator:
                 remove_outliers=remove_outliers,
                 save_as=self.save_dir/save_as if save_as else None,
                 y_lim_top=y_lim_top,
+                vmax=max_value_in_bin,
+                y_bins=y_bins
                 )
 
-    def plot_metric_distribution_macro_to_human_wer(self, metric_column: str):
-
-
-        violin_plot_macro(self.df, metric_column)
+    def plot_metric_distribution_macro_to_human_wer(self, metric_column: str, save_as = None):
+        violin_plot_macro(self.df, metric_column, save_as=save_as)
 
 
 
@@ -157,13 +164,24 @@ def compare_graphs():
          "restricted_vocab": False, },
     ]
     e = Evaluator(runs, save_at="wip")
-    e.plot_metric_distribution(metric_column="entropy_kw_est", remove_outliers=True,
+    e.plot_metric_distribution(metric_column="entropy_kw_est",
+                               remove_outliers=[False, False],
+                               max_value_in_bin=[40, 1750],
+                               y_lim_top=[4, 2],
+                               y_bins=[[40, 80 ,40], 100]
                                #save_as="entropy_distribution.png",
                                )
-    e.plot_metric_distribution(metric_column="tad_kw", remove_outliers=True,
+
+    e.plot_metric_distribution(metric_column="tad_kw",
+                               remove_outliers=[False, False],
+                               max_value_in_bin=[70, 500],
+                               y_bins=[60, [60, 60, 150]],
+                               y_lim_top=[0.5, 0.5],
                                # save_as="TAD_distribution.png",
-                               y_lim_top=1,
                                )
+
+
+
 
     e.plot_metric_distribution_macro_to_human_wer("mtd")
 
