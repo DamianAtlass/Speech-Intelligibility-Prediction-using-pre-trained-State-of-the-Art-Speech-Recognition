@@ -46,8 +46,6 @@ class Evaluator:
         self.df = merge_dataset_from_multiple_runs(runs)
         self.save_dir = indi_eval_folder / save_at
 
-        if not self.save_at.exists():
-            self.save_at.mkdir(parents=True, exist_ok=True)
         if not self.save_dir.exists():
             self.save_dir.mkdir(parents=True, exist_ok=True)
 

@@ -14,6 +14,8 @@ from utils.logging_utils import catch_time
 from utils.dataset_utils import grid_bc_save_dataset_with_unique_audio_samples
 
 from utils.cpc_utils import parse_and_save_cpc, get_cpc
+from collections import Counter
+
 
 def inspect_df(path: Path, device: torch.device | None = None):
     if not device:
@@ -68,7 +70,6 @@ def run_once():
 
 
 def print_snr_count():
-    from collections import Counter
 
     print("datasets/grid_bc_unique_audios:")
     dataset = get_dataset(DataSplitConfig(dataset_type='grid_bc', path=Path("datasets/grid_bc_unique_audios"), start=0, end=1.,noise=False, scaling=1.0))
@@ -85,4 +86,6 @@ def print_snr_count():
 
 
 if __name__ == '__main__':
-    pass
+    dataset = get_dataset(
+        DataSplitConfig(dataset_type='avsec2_enhanced', path=None, start=0, end=1., noise=False, scaling=1.0))
+    print(Counter(dataset["audio_path"]))
