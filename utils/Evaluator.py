@@ -1,0 +1,126 @@
+import json
+from pathlib import Path
+
+import pandas as pd
+import torch
+
+from utils.correlation_metrics import corr_or_mut
+from utils.evaluate_utils import get_data
+from utils.logging_utils import catch_time
+from utils.new_config_dataclass import load_config
+from utils.paths import PROJECT_ROOT
+from utils.plotting_utils import plot_wer_to_snr, boxplot_corr_per_listener, barplot_finetuning_progress, heatmap, \
+    violin_plot_macro
+
+
+def merge_dataset_from_multiple_runs(runs: list[dict]):
+    device = torch.device('cpu')
+
+    # step 1: collect data
+    df: pd.DataFrame = None
+    for run in runs:
+        config = load_config((PROJECT_ROOT / run["path"]) / "config.yaml")
+        with catch_time() as t:
+            print(f"get dataset at {run["path"]}")
+            df_single_run = get_data(
+                config.model.name,
+                config.output_path,
+                config.data.test_split.dataset_type,
+                config.extract_logprobs,
+                config.word_timestamps,
+                run["restricted_vocab"],
+                device)
+        #print(evaluate_transcripts(df_single_run))
+        print(f"Reading the generated files took: {t():.1f} s")
+        df_single_run["model_type"] = config.model.model_type
+        df_single_run["name"] = run["name"]
+
+        if df is None:
+            df = df_single_run
+        else:
+            df = pd.concat([df, df_single_run], ignore_index=True)
+
+    return df
+
+
+class Evaluator:
+
+    def __init__(self, runs: list[dict], save_at: str):
+        self.runs = runs
+        self.df = merge_dataset_from_multiple_runs(runs)
+        self.save_dir = indi_eval_folder / save_at
+
+        if not self.save_dir.exists():
+            self.save_dir.mkdir(parents=True, exist_ok=True)
+
+        with open(self.save_dir / "models.json", 'w') as f:
+            json.dump(self.runs, f, indent=4)
+
+    def plot_wer(self):
+        plot_wer_to_snr(
+            self.df[["human_transcript_kw", "machine_transcript_kw", "snr", "reference", "reference_kw", "name"]],
+            trans_col="machine_transcript_kw",
+            ref_col="reference_kw",
+            shifting_attribute="name",
+            output_path=self.save_dir)
+
+    def plot_corr(self):
+        boxplot_corr_per_listener(
+            df=self.df[["wer_human_kw", "wer_machine_kw", "name", "listener"]],
+            col_name="wer_machine_kw",
+            model="whisper",
+            model_type="",
+            shifting_attribute="name",
+            output_path=self.save_dir)
+
+    def plot_training_progress(self, save_at=None):
+        barplot_finetuning_progress(
+            df=self.df[["reference_kw", "machine_transcript_kw_est", "name", "snr", "human_transcript_kw"]],
+            col_label="foo",
+            shifting_attribute="name",
+            save_at=self.save_dir/save_at,
+        )
+
+    def calculate_stoi_corr(self):
+        with open("stoi_data/grid_bc_stoi.json") as f:
+            stoi_data: dict = json.load(f)
+
+        clean_grid_audios = [stoi_data[path] for path in self.df["audio_path"]]
+
+        self.df["stoi_score"] = clean_grid_audios
+
+        c = corr_or_mut(df=self.df, wer_col_or_kw_col="wer_human", col_name="stoi_score",
+                    special_metric="spearman_correlation", kw_idx=None)
+
+        return c
+
+    def plot_metric_distribution(self,
+                                 metric_column: str,
+                                 remove_outliers: list[bool] = False,
+                                 y_bins=None,
+                                 save_as=None,
+                                 y_lim_top=None,
+                                 max_value_in_bin: None | list = None,
+                                 ):
+        def kw_recognized(x):
+            return [(h==r)==(m==r) for m,h,r in zip(x["kw_tmp"], x["human_transcript_kw"], x["reference_kw"])]
+        kw_column = "machine_transcript_kw_est" if "kw_est" in metric_column else "machine_transcript_kw_from_time_align"
+
+        self.df["kw_tmp"] = self.df[kw_column]
+        self.df["correctly_recognized"] = self.df[["kw_tmp", "human_transcript_kw", "reference_kw"]].apply(kw_recognized, axis=1)
+        self.df.drop(("kw_tmp"), axis=1)
+
+        heatmap(self.df,
+                col_label=metric_column,
+                remove_outliers=remove_outliers,
+                save_as=self.save_dir/save_as if save_as else None,
+                y_lim_top=y_lim_top,
+                vmax=max_value_in_bin,
+                y_bins=y_bins
+                )
+
+    def plot_metric_distribution_macro_to_human_wer(self, metric_column: str, save_as = None):
+        violin_plot_macro(self.df, metric_column, save_as=save_as)
+
+
+indi_eval_folder = Path.cwd() / "individual_evaluations"

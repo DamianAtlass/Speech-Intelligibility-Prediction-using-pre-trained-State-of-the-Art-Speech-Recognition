@@ -27,7 +27,7 @@ sorting_reverse = {
 
 
 labels_dict_long = {
-    "macroscopic_entropy": "average (macroscopic) entropy",
+    "macroscopic_entropy": "macroscopic entropy",
     "wer_machine": "WER machine",
     "wer_machine_kw": "WER machine (keywords only)",
     "avg_logprob": "Logprob (per sequence)",
@@ -51,7 +51,7 @@ labels_dict_long = {
 }
 
 labels_dict_short = {
-    "macroscopic_entropy": "entropy",
+    "macroscopic_entropy": "macroscopic entropy",
     "wer_machine": "WER machine",
     "wer_machine_kw": "WER machine (kw only)",
     "avg_logprob": "Logprob",
@@ -267,6 +267,7 @@ def plot_wer_to_snr(
         shifting_attribute: str = "model_type",
         shifting_attribute_label = None,
         output_path: Path = None,
+        save_at: Path = None,
         avsec_col: bool|None=None):
     """
     Plot the WER for each SNR and add the human WER values for comparison.
@@ -334,18 +335,25 @@ def plot_wer_to_snr(
     plt.xlabel("SNR")
     plt.ylabel("Average WER in %")
     plt.ylim(0, max([101, max([max(l) for l in machine_values])]))
-    plt.grid()
+    plt.grid(alpha=0.3)
     plt.legend()
 
     if output_path:
         plt.savefig(output_path/f'{figure_title.replace("\n", "")}.png')
+    elif save_at:
+        plt.savefig(save_at)
+    else:
+        plt.show()
+
     plt.close()
 
 def plot_x_to_snr(df: pd.DataFrame,
                     plotting_attribute: str,
                     shifting_attribute: str = "model_type",
                     shifting_attribute_label: str = None,
-                    output_path: Path|None = None, ):
+                    output_path: Path|None = None,
+                    save_at: Path | None = None,
+                  ):
 
     """
     Plot a specific column to all SNRs, without human WER data for comparison.
@@ -385,6 +393,10 @@ def plot_x_to_snr(df: pd.DataFrame,
 
     if output_path:
         plt.savefig(output_path/f'{figure_title.replace("\n", "")}.png')
+    elif save_at:
+        plt.savefig(save_at)
+    else:
+        plt.show()
     plt.close()
 
 
@@ -590,7 +602,10 @@ def barplot_x_to_snr(
         shifting_attribute: str = "model_type",
         shifting_attribute_label = None,
         y_axis_label: str = None,
-        output_path: Path = None):
+        output_path: Path = None,
+        save_at: Path = None,
+
+):
     """
     Create 3 boxplots per SNR and group values by the keyword.
     CAN be used to plot correlation to human_transcripts_kw per keyword and SNR, but doesn't have to.
@@ -651,6 +666,10 @@ def barplot_x_to_snr(
 
     if output_path:
         plt.savefig(output_path/f'{figure_title}.png')
+    elif save_at:
+        plt.savefig(save_at)
+    else:
+        plt.show()
     plt.close()
 
 def boxplot_corr_per_listener(df: pd.DataFrame,
@@ -871,12 +890,25 @@ def barplot_finetuning_progress(
         col_label: str | None = None,
         shifting_attribute: str = "model_type",
         shifting_attribute_label = None,
-        output_path: Path = None, ):
+        save_at: Path = None,
+        output_path: Path = None,
+):
     """
     Regular plot for unspecific columns to (line)plot for each SNR.
     """
 
     list_shifting_attribute: list = list(df[shifting_attribute].unique())
+    df_human_data = df[df[shifting_attribute] == list_shifting_attribute[0]][["reference_kw", "human_transcript_kw", "snr"]]
+
+    human_wers = []
+    for snr in np.sort(df_human_data["snr"].unique()):
+        tmp=[]
+        for i in range(3):
+            t = df_human_data[df_human_data["snr"] == snr]["human_transcript_kw"].apply(lambda x: x[i])
+            r = df_human_data[df_human_data["snr"] == snr]["reference_kw"].apply(lambda x: x[i])
+            tmp.append(sum(t!=r)/len(r))
+        human_wers.append(tmp)
+
 
     x_labels = get_x_labels(df["snr"].unique())
 
@@ -898,9 +930,6 @@ def barplot_finetuning_progress(
 
             values_per_snr.append(values_current_snr)
         values_means.append(values_per_snr)
-
-    positions = range(len(x_labels))
-
 
     data = np.array(values_means)  # shape (2, 12, 3)
     n0, n1, n2 = data.shape
@@ -926,26 +955,20 @@ def barplot_finetuning_progress(
                color=base_colors[k], zorder=3,
                label=grid_kw_labels[k] if n2==3 else "target wort")
 
-    #ax.set_xticks(x)
-    #ax.set_xticklabels([str(i) for i in range(n1)])
+        human_x = [o+ 0.25 * (k-1) for o in range(len(x_labels))]
+        ax.scatter(human_x, [o[k] for o in human_wers], color="black", s=30, zorder=5)
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(x_labels)
     ax.set_ylabel("WER")
+    ax.set_xlabel("SNR")
     ax.legend()
     ax.grid(axis="y", alpha=0.3, zorder=0)
     #plt.tight_layout()
-    #plt.show()
-
-
-    figure_title = f"Improvement in WER after finetuning between {str(list(df["name"].unique()))}"
-    plt.suptitle(wrap_text(figure_title))
-    plt.xticks(positions, x_labels)
-    plt.xlabel("SNR")
-    # plt.ylabel(f"microscopic {y_axis_label or col_label}")
-    plt.ylim(0)
-    plt.grid()
-    # plt.legend()
-    if output_path:
-        plt.savefig(output_path/f'{figure_title}.png')
-    plt.close()
+    if save_at:
+        plt.savefig(save_at)
+    else:
+        plt.show()
 
 def heatmap(
         df: pd.DataFrame,
