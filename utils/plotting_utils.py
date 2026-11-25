@@ -48,6 +48,7 @@ labels_dict_long = {
     "entropy_kw_from_time_align_var": "variance of the entropy",
     "entropy_kw_est_var": "variance of the entropy",
     "mtd_var": "variance of the MTD",
+    "wer_human_kw": "WER of human results",
 }
 
 labels_dict_short = {
@@ -71,6 +72,7 @@ labels_dict_short = {
     "entropy_kw_from_time_align_var": "var. of entropy",
     "entropy_kw_est_var": "var. of entropy",
     "dispersion_kw": "Dispersion",
+    "wer_human_kw": "WER of human results",
     "mtd_var": "var. of the MTD",
 }
 def get_label(s: str, l: Literal["long", "short"] = "long") -> str:
@@ -402,11 +404,13 @@ def plot_x_to_snr(df: pd.DataFrame,
 
 def plot_microscopic_x_to_snr(df: pd.DataFrame,
                               col_name:str,
-                              col_label: str,
+                              col_label: str = None,
                               y_axis_label: str = None,
                               shifting_attribute: str = "model_type",
                               shifting_attribute_label = None,
-                              output_path: Path = None, ):
+                              output_path: Path = None,
+                              save_at = None,
+                              s = 5): # scale figure size
     """
     Regular plot for unspecific columns to (line)plot for each SNR.
     """
@@ -436,7 +440,7 @@ def plot_microscopic_x_to_snr(df: pd.DataFrame,
         values_means.append(values_per_snr)
 
     positions = range(len(x_labels))
-    plt.figure(figsize=[10, 5])
+    plt.figure(figsize=[2*s, s])
 
     line_type = ['-', '--', ':', '-.']
     for v,l,lt in zip(values_means, list_shifting_attribute, line_type):
@@ -444,20 +448,75 @@ def plot_microscopic_x_to_snr(df: pd.DataFrame,
             plt.plot(positions, [o[kw] for o in v], marker="x", color=c, ls=lt, label=f"{l} | {grid_kw_labels[kw]}")
 
 
-    figure_title = f"Average {col_label} of keywords {"(derived from time alignments)" if "from_time_align" in col_name else ""} for {shifting_attribute_label or shifting_attribute}"
+    figure_title = f"Average {col_label or get_label(col_name)} of keywords {"(derived from time alignments)" if "from_time_align" in col_name else ""} for {shifting_attribute_label or shifting_attribute}"
     plt.suptitle(wrap_text(figure_title))
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
-    plt.ylabel(f"microscopic {y_axis_label or col_label}")
+    plt.ylabel(f"microscopic {col_label or get_label(col_name)}")
     plt.ylim(0)
     plt.grid()
     plt.legend()
 
     if output_path:
         plt.savefig(output_path/f'{figure_title}.png')
+    elif save_at:
+        plt.savefig(save_at)
+    else:
+        plt.show()
     plt.close()
 
 from pylab import plot, show, savefig, xlim, figure, ylim, legend, boxplot, setp, axes
+
+def plot_corr_per_snr(df: pd.DataFrame,
+                    col_name: str,
+                    shifting_attribute: str = "model_type",
+                    shifting_attribute_label: str = None,
+                    output_path: Path|None = None,
+                    save_at: Path | None = None,
+                  ):
+    list_shifting_attribute: list = list(df[shifting_attribute].unique())
+    x_labels = get_x_labels(df["snr"].unique())
+
+    values: list = []
+    for attr in tqdm(list_shifting_attribute, smoothing=0):
+        df_attr = df[df[shifting_attribute] == attr]
+        values_per_df = []
+        for snr in np.sort(df_attr["snr"].unique()):
+            df_snr = df_attr[df_attr["snr"] == snr]
+            values_per_df.append(corr_or_mut(
+                df=df_snr,
+                col_name=col_name,
+                kw_idx=None,
+                wer_col_or_kw_col="wer_human_kw",
+                special_metric="spearman_correlation",
+            )["value"])
+        values.append(torch.tensor(values_per_df))
+
+    positions = range(len(x_labels))
+    plt.figure(figsize=[12, 6])
+
+    for v, l in zip(values, list_shifting_attribute):
+        plt.plot(positions, v, marker="x", label=l)
+
+    figure_title = f"Correlation of {get_label(col_name)} for {shifting_attribute_label or shifting_attribute}"
+    plt.suptitle(figure_title)
+    plt.xticks(positions, x_labels)
+    plt.xlabel("SNR")
+    plt.ylabel(f"Spearman correlation for {get_label(col_name, l="short")}")
+    plt.grid()
+    #plt.ylim(0)
+    plt.legend(loc="upper right")
+
+    if output_path:
+        plt.savefig(output_path / f'{figure_title.replace("\n", "")}.png')
+    elif save_at:
+        plt.savefig(save_at)
+    else:
+        plt.show()
+    plt.close()
+
+
+
 
 def box_or_barplot_microscopic_x_to_snr(
         df: pd.DataFrame,
@@ -614,8 +673,6 @@ def barplot_x_to_snr(
     x_labels = get_x_labels(df["snr"].unique())
     list_shifting_attribute: list = list(df[shifting_attribute].unique())
 
-
-    values_per_snr = []
     values = {
         "mean": [],
         "std": [],
@@ -641,7 +698,6 @@ def barplot_x_to_snr(
     width = 0.8 / n_groups
 
     plt.figure(figsize=[12, 6])
-    plt.grid()
 
     for i, (means, stds, label) in enumerate(zip(values["mean"], values["std"], list_shifting_attribute)):
         offset = (i - (n_groups - 1) / 2) * width
@@ -654,6 +710,7 @@ def barplot_x_to_snr(
             capsize=4,
             label=label
         )
+    plt.grid(alpha=0.3)
 
     plt.legend()
     figure_title = f"Average {col_label if col_label else get_label(col_name)}"
@@ -729,7 +786,7 @@ def boxplot_corr_per_listener(df: pd.DataFrame,
     plt.ylabel(get_label(special_metric))
     if xlabel:
         plt.xlabel(xlabel)
-    ax.grid()
+    ax.grid(alpha=0.3)
     if special_metric == "spearman_correlation":
         x_label = [f"{l}\ntotal corr. coef.: {v["value"]:.2f}\np-value: {v["p-value"]:.3f}" for l, v in
                    zip(list_shifting_attribute, values)]
@@ -956,7 +1013,7 @@ def barplot_finetuning_progress(
                label=grid_kw_labels[k] if n2==3 else "target wort")
 
         human_x = [o+ 0.25 * (k-1) for o in range(len(x_labels))]
-        ax.scatter(human_x, [o[k] for o in human_wers], color="black", s=30, zorder=5)
+        ax.scatter(human_x, [o[k] for o in human_wers], color="black", s=30, zorder=5, label="Human score" if k==0 else None)
 
     ax.set_xticks(x)
     ax.set_xticklabels(x_labels)
@@ -969,6 +1026,7 @@ def barplot_finetuning_progress(
         plt.savefig(save_at)
     else:
         plt.show()
+    plt.close()
 
 def heatmap(
         df: pd.DataFrame,
@@ -1071,15 +1129,19 @@ def heatmap(
         plt.savefig(save_as)
     else:
         plt.show()
+    plt.close()
 
-def violin_plot_macro(df: pd.DataFrame, metric_column: str, save_as: str):
+def violin_plot_macro(df: pd.DataFrame, metric_column: str, save_as: str, ylim=None):
+    ylim = [None, None] if ylim is None else ylim
     c = Counter(df["wer_human_kw"])
     x_labels = [f"{round(o.item(), 2)}\n({c[o]})" for o in np.sort(df["wer_human_kw"].unique())]
 
     plt.figure(figsize=(7,5))
     sns.violinplot(
         x=df["wer_human_kw"],
-        y=df[metric_column]
+        y=df[metric_column],
+        color="lightgreen",
+        cut=0,
     )
 
     regr = stats.linregress(df["wer_human_kw"], df[metric_column])
@@ -1088,20 +1150,22 @@ def violin_plot_macro(df: pd.DataFrame, metric_column: str, save_as: str):
     y = regr.intercept + regr.slope * np.sort(df["wer_human_kw"].unique())
 
     # Draw regression line
-    plt.plot(
-        x,
-        y,
-        color="red",
-        linestyle="--",
-        marker="o",
-        label="Regression line",
-    )
 
-    plt.xlabel("Human WERand number of observations")
+    # plt.plot(
+    #     x,
+    #     y,
+    #     color="red",
+    #     linestyle="--",
+    #     marker="o",
+    #     label="Regression line",
+    # )
+
+    plt.xlabel("Human WER and number of observations")
     plt.ylabel(get_label(metric_column, l="short"))
     plt.title(f"{get_label(metric_column)} per WER of human listeners")
     plt.xticks(labels=x_labels, ticks=range(len(x_labels)))
     plt.tight_layout()
+    plt.ylim(ylim[0], ylim[1])
 
 
     plt.grid(axis="x", alpha=0.3)
@@ -1110,6 +1174,8 @@ def violin_plot_macro(df: pd.DataFrame, metric_column: str, save_as: str):
         plt.savefig(save_as)
     else:
         plt.show()
+
+    plt.close()
 
 class PredictorPlots:
     labels = {
