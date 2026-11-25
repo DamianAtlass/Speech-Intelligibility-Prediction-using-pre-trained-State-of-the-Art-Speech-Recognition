@@ -490,6 +490,9 @@ def evaluate_individual_run(config: InferenceConfig,
             metrics_list=[[k] for k in metrics],
             output_path=dir_runs)
 
+        with open(file_name_df_creation_summary, "w", encoding="utf-8") as file:
+            json.dump(tmp, file, indent=4)
+
 def evaluate_individual_avsec_run(config: InferenceConfig,
                             df_single_run: pd.DataFrame,
                             restrict_vocab: bool) -> None:
@@ -1309,7 +1312,8 @@ class MetricWrapper:
     @staticmethod
     def calculate_tad(reference_alignments: list[dict],
                       transcript_alignments: list[dict],
-                      machine_transcript_kw_idx: list[int | None]) -> list[float]:
+                      machine_transcript_kw_idx: list[int | None],
+                      add_offset: bool,) -> list[float]:
         """
         Calculate the TAD (time alignment difference as in: Karbasi, Mahdie; Kolossa, Dorothea (2017): ASR-based
         Measures for Microscopic Speech Intelligibility Prediction).
@@ -1320,7 +1324,7 @@ class MetricWrapper:
         """
         assert len(reference_alignments) == 6
 
-        offset = reference_alignments[0]["start"]
+        offset = reference_alignments[0]["start"] if add_offset else 0
 
         tad_per_kw: list[float | np.nan] = []
 
@@ -1336,7 +1340,7 @@ class MetricWrapper:
             length_of_transcript_in_tokens = len(transcript_alignments[trans_idx]["tokens"])
             # original formula states frame length, but that's an DNN/HMM based model. Should mostly be 1 with grid/bc
 
-            tad = abs(trans_start - ref_start) + abs(trans_end - ref_end) / length_of_transcript_in_tokens
+            tad = abs(trans_start - ref_start) + abs(trans_end - ref_end)
             tad_per_kw.append(tad)
 
         return tad_per_kw
@@ -1379,7 +1383,7 @@ class LaptevGinsburgConfidence:
         try:
             assert result >= 0
         except AssertionError:
-            assert torch.isclose((1 - p.pow(alpha).sum()).long(), torch.tensor([0]).long())
+            assert torch.isclose((1 - p.pow(alpha).sum()).long(), torch.tensor([0]).long().to(p.device))
         return result
 
 
@@ -1403,7 +1407,7 @@ def get_data(
     file_name_df_creation_summary = results_dir / "df_creation_summary.json"
 
     if file_name_df.exists():
-        print("Load df from disk.")
+        print("Load df from disk...")
         df: pd.DataFrame = pd.read_pickle(file_name_df)
         if dataset_type == "grid_bc":
             df = even_out_snrs(df)
@@ -1813,10 +1817,12 @@ def get_data(
                 del tmp_kw_entropy, tmp_kw_laptev
 
                 #tad
-                time_alignment_difference.append(MetricWrapper.calculate_tad(reference_alignments=ref_alignments,
-                                              transcript_alignments=row["transcript_alignments"],
-                                              machine_transcript_kw_idx=kw_idx_from_time_align))
-
+                time_alignment_difference.append(MetricWrapper.calculate_tad(
+                    reference_alignments=ref_alignments,
+                    transcript_alignments=row["transcript_alignments"],
+                    machine_transcript_kw_idx=kw_idx_from_time_align,
+                    add_offset=model_name=="whisper",)
+                )
 
         df["macroscopic_entropy"] = macroscopic_entropy
         df["laptev"] = laptev
@@ -2038,7 +2044,7 @@ def get_grouped_forced_align_df(df_forced_alignment_run: pd.DataFrame, output_pa
     output_path.mkdir(parents=True, exist_ok=True)
     file_name_grouped_df = output_path/"df_grouped.pkl"
     if file_name_grouped_df.exists():
-        print("Load df from disk.")
+        print("Load df from disk...")
         grouped_df: pd.DataFrame = pd.read_pickle(file_name_grouped_df)
         return grouped_df
 
