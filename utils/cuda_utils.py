@@ -57,7 +57,7 @@ def get_gpu_index() -> int:
     return gpu_index
 
 def select_device() -> torch.device:
-
+    #return torch.device("cuda")
     gpu_index = get_gpu_index()
 
     if torch.cuda.is_available():
