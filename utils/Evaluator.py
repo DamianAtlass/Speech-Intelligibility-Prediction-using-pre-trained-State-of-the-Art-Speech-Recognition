@@ -10,7 +10,7 @@ from utils.logging_utils import catch_time
 from utils.new_config_dataclass import load_config
 from utils.paths import PROJECT_ROOT
 from utils.plotting_utils import plot_wer_to_snr, boxplot_corr_per_listener, barplot_finetuning_progress, heatmap, \
-    violin_plot_macro
+    violin_plot_macro, plot_corr_per_snr, barplot_x_to_snr, plot_microscopic_x_to_snr
 
 
 def merge_dataset_from_multiple_runs(runs: list[dict]):
@@ -89,19 +89,19 @@ class Evaluator:
 
         self.df["stoi_score"] = clean_grid_audios
 
-        c = corr_or_mut(df=self.df, wer_col_or_kw_col="wer_human", col_name="stoi_score",
+        c = corr_or_mut(df=self.df, wer_col_or_kw_col="wer_human_kw", col_name="stoi_score",
                     special_metric="spearman_correlation", kw_idx=None)
 
         return c
 
-    def plot_metric_distribution(self,
-                                 metric_column: str,
-                                 remove_outliers: list[bool] = False,
-                                 y_bins=None,
-                                 save_as=None,
-                                 y_lim_top=None,
-                                 max_value_in_bin: None | list = None,
-                                 ):
+    def plot_metric_heatmap_micro(self,
+                                  metric_column: str,
+                                  remove_outliers: list[bool] = False,
+                                  y_bins=None,
+                                  save_as=None,
+                                  y_lim_top=None,
+                                  max_value_in_bin: None | list = None,
+                                  ):
         def kw_recognized(x):
             return [(h==r)==(m==r) for m,h,r in zip(x["kw_tmp"], x["human_transcript_kw"], x["reference_kw"])]
         kw_column = "machine_transcript_kw_est" if "kw_est" in metric_column else "machine_transcript_kw_from_time_align"
@@ -119,8 +119,40 @@ class Evaluator:
                 y_bins=y_bins
                 )
 
-    def plot_metric_distribution_macro_to_human_wer(self, metric_column: str, save_as = None):
-        violin_plot_macro(self.df, metric_column, save_as=save_as)
+    def plot_metric_macro_violin_by_human_wer(self, metric_column: str, save_as = None, ylim=None):
+        violin_plot_macro(self.df, metric_column, save_as=self.save_dir/save_as if save_as else None, ylim=ylim)
 
+    def plot_corr_per_snr(self, col_name, save_at=None):
+        plot_corr_per_snr(self.df, col_name=col_name, shifting_attribute="name", save_at=self.save_dir/save_at if save_at else None)
+
+    def barplot_x_to_snr(self, col_name: str, save_at=None, plot_human_wer=False):
+        df = self.df[[col_name, "snr", "name", "wer_human_kw"]]
+        if plot_human_wer:
+            assert col_name == "wer_machine"
+
+            df_wer = self.df.copy()
+            df_wer = df_wer[df_wer["name"] == df_wer["name"].unique()[0]]
+            df_wer = df_wer[["wer_human_kw", "snr", "name"]]
+            df_wer["name"] = "Human WER"
+            df_wer.rename(columns={"wer_human_kw": col_name}, inplace=True)
+            df = pd.concat([df, df_wer], ignore_index=True)
+
+
+        barplot_x_to_snr(
+            df=df,
+            col_name=col_name,
+            shifting_attribute="name",
+            save_at=self.save_dir/save_at if save_at else None,
+            y_axis_label= "WER" if plot_human_wer else None,
+        )
+
+    def plot_microscopic_x_to_snr(self, col_name, save_at=None, s=5):
+        plot_microscopic_x_to_snr(
+            self.df,
+            col_name=col_name,
+            shifting_attribute="name",
+            save_at=self.save_dir/save_at if save_at else None,
+            s=s
+        )
 
 indi_eval_folder = Path.cwd() / "individual_evaluations"
