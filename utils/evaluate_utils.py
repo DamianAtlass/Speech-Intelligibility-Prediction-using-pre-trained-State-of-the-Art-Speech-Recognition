@@ -51,7 +51,7 @@ woo = {
 
 laptev_alpha_value: float = 0.6
 alpha_values = [0.3, 0.4, 0.5, 0.6, 0.7, .8, .9, .95, .99]
-
+mtd_delta_t_list = [1, 2, 3, 4, 5]
 def remove_nan(x: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     is_nan = torch.isnan(x) | torch.isnan(y)
     return x[~is_nan], y[~is_nan]
@@ -1306,8 +1306,26 @@ class MetricWrapper:
     @staticmethod
     def calculate_mtd(t: torch.Tensor):
         # assumes t has its features in the horizontal
+        # assumes delte_t = 1
         assert t.shape[0] < 1000
         return torch.linalg.vector_norm(t[:-1] - t[1:], dim=-1).mean().item()
+
+    @classmethod
+    def calculate_mtd_with_stride(cls, decoded_tokens_with_blanks, posteriors, delta_t=1, skip_blanks = True):
+        assert len(decoded_tokens_with_blanks) == posteriors.shape[0]
+        c = delta_t
+        indexes = []
+        for i, t in enumerate(decoded_tokens_with_blanks):
+            if c >= delta_t and (t != "BLANK" if skip_blanks else True):
+                c = 1
+                indexes.append(i)
+            else:
+                c += 1
+        posteriors_with_stride = posteriors[torch.tensor(indexes)]
+
+        return cls.calculate_mtd(posteriors_with_stride)
+
+
 
     @staticmethod
     def calculate_tad(reference_alignments: list[dict],
@@ -1627,6 +1645,7 @@ def get_data(
         machine_transcript_kw_est: list[list[str|None]] = []
         normalized_decoded_tokens_without_timestamps_list: list[list[str|None]] = []
         mean_temporal_distance = []
+        mtd_different_delta_t: list[dict|None] = []
         #for time_alignments
         machine_transcript_kw_from_time_align: list[list[str|None]] = []
         machine_transcript_kw_from_time_align_idx: list[list[int|None]] = []
@@ -1657,6 +1676,7 @@ def get_data(
                 entropy_kw_est.append([torch.nan, torch.nan, torch.nan])
                 normalized_decoded_tokens_without_timestamps_list.append([None, None, None])
                 mean_temporal_distance.append(torch.nan)
+                mtd_different_delta_t.append(None)
                 laptev.append(torch.nan)
                 laptev_kw_est.append([None, None, None])
                 laptev_kw_from_time_align.append([None, None, None])
@@ -1679,11 +1699,11 @@ def get_data(
                 logprob_path = Path.cwd() / "inferences" / output_path / "logprobs" / Path(
                     row["logprobs_path"]).name
                 logprob_tensor = torch.load(logprob_path)
+                logprobs_with_timestamps_or_blanks = logprob_tensor.clone().detach()
 
                 ## rm timestamp tokens or BLANK tokens
                 logprob_tensor = logprob_tensor[no_timestamp_idx]
                 decoded_tokens_without_timestamp_tokens = [t for t, b in zip(decoded_tokens_with_timestamps, no_timestamp_idx) if b]
-                del decoded_tokens_with_timestamps
 
                 posteriors = logprob_tensor.exp()
                 del logprob_tensor
@@ -1707,6 +1727,18 @@ def get_data(
                 assert torch.round(posteriors_no_nan.sum(), decimals=2).item() == len(posteriors_no_nan), torch.round(posteriors_no_nan.sum(), decimals=2).item() == len(posteriors_no_nan)
                 #calculate mean temporal distance
                 mean_temporal_distance.append(MetricWrapper.calculate_mtd(posteriors_no_nan))
+
+                # calculate mtd with different
+                if model_name=="parakeet":
+                    tmp_mtd_with_delta_t = {
+                        i: MetricWrapper.calculate_mtd_with_stride(
+                            decoded_tokens_with_blanks=decoded_tokens_with_timestamps,
+                            posteriors=logprobs_with_timestamps_or_blanks.exp(),
+                            delta_t=i,
+                            skip_blanks=True,
+                        ) for i in mtd_delta_t_list
+                    }
+                    mtd_different_delta_t.append(tmp_mtd_with_delta_t)
 
                 # calculate microscopic and macroscopic entropy
                 entropies_per_token = torch.full(size=(len(posteriors),), fill_value=torch.nan).to(device)
@@ -1833,6 +1865,8 @@ def get_data(
         df["entropy_kw_est"] = entropy_kw_est
         df["mtd"] = mean_temporal_distance
         df["normalized_decoded_tokens_without_timestamps"] = normalized_decoded_tokens_without_timestamps_list
+        if model_name=="parakeet":
+            df["mtd_different_delta_t"] = mtd_different_delta_t
         del (macroscopic_entropy, machine_transcript_kw_est_idx, machine_transcript_kw_est, entropy_kw_est)
 
         if word_timestamps:

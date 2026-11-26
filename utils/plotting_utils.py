@@ -49,6 +49,7 @@ labels_dict_long = {
     "entropy_kw_est_var": "variance of the entropy",
     "mtd_var": "variance of the MTD",
     "wer_human_kw": "WER of human results",
+    "mtd_different_delta_t": "MTD with different delta_t"
 }
 
 labels_dict_short = {
@@ -74,6 +75,7 @@ labels_dict_short = {
     "dispersion_kw": "Dispersion",
     "wer_human_kw": "WER of human results",
     "mtd_var": "var. of the MTD",
+    "mtd_different_delta_t": "MTD"
 }
 def get_label(s: str, l: Literal["long", "short"] = "long") -> str:
     return labels_dict_long[s] if l=="long" else labels_dict_short[s]
@@ -448,7 +450,7 @@ def plot_microscopic_x_to_snr(df: pd.DataFrame,
             plt.plot(positions, [o[kw] for o in v], marker="x", color=c, ls=lt, label=f"{l} | {grid_kw_labels[kw]}")
 
 
-    figure_title = f"Average {col_label or get_label(col_name)} of keywords {"(derived from time alignments)" if "from_time_align" in col_name else ""} for {shifting_attribute_label or shifting_attribute}"
+    figure_title = f"Average {col_label or get_label(col_name)} of keywords {"(derived from time alignments)" if "from_time_align" in col_name else ""}"
     plt.suptitle(wrap_text(figure_title))
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
