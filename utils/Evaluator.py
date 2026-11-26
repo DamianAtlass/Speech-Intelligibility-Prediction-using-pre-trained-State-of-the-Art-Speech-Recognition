@@ -13,16 +13,23 @@ from utils.plotting_utils import plot_wer_to_snr, boxplot_corr_per_listener, bar
     violin_plot_macro, plot_corr_per_snr, barplot_x_to_snr, plot_microscopic_x_to_snr
 
 
-def merge_dataset_from_multiple_runs(runs: list[dict]):
-    device = torch.device('cpu')
+class Evaluator:
 
-    # step 1: collect data
-    df: pd.DataFrame = None
-    for run in runs:
+    def __init__(self, dataframes: list[pd.DataFrame], save_at: str):
+        self.df = self.merge_dataset_from_multiple_runs(dataframes)
+        self.save_dir = indi_eval_folder / save_at
+
+        if not self.save_dir.exists():
+            self.save_dir.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def load_df(cls, run: dict):
+        device = torch.device('cpu')
+
         config = load_config((PROJECT_ROOT / run["path"]) / "config.yaml")
         with catch_time() as t:
             print(f"get dataset at {run["path"]}")
-            df_single_run = get_data(
+            df = get_data(
                 config.model.name,
                 config.output_path,
                 config.data.test_split.dataset_type,
@@ -30,31 +37,21 @@ def merge_dataset_from_multiple_runs(runs: list[dict]):
                 config.word_timestamps,
                 run["restricted_vocab"],
                 device)
-        #print(evaluate_transcripts(df_single_run))
         print(f"Reading the generated files took: {t():.1f} s")
-        df_single_run["model_type"] = config.model.model_type
-        df_single_run["name"] = run["name"]
+        df["name"] = run["name"]
+        return df
 
-        if df is None:
-            df = df_single_run
-        else:
-            df = pd.concat([df, df_single_run], ignore_index=True)
-
-    return df
-
-
-class Evaluator:
-
-    def __init__(self, runs: list[dict], save_at: str):
-        self.runs = runs
-        self.df = merge_dataset_from_multiple_runs(runs)
-        self.save_dir = indi_eval_folder / save_at
-
-        if not self.save_dir.exists():
-            self.save_dir.mkdir(parents=True, exist_ok=True)
-
-        with open(self.save_dir / "models.json", 'w') as f:
-            json.dump(self.runs, f, indent=4)
+    @staticmethod
+    def merge_dataset_from_multiple_runs(dataframes: list[pd.DataFrame]) -> pd.DataFrame:
+        # step 1: collect data
+        df: pd.DataFrame = None
+        for df_run in dataframes:
+            # df_run["model_type"] = config.model.model_type
+            if df is None:
+                df = df_run
+            else:
+                df = pd.concat([df, df_run], ignore_index=True)
+        return df
 
     def plot_wer(self):
         plot_wer_to_snr(
