@@ -1,25 +1,28 @@
-output_path: inferences/dummy_avsec_fa_delete_me
+output_path: inferences/wip_delete_me
 task_type: inference
 data:
     train_split: null
     val_split: null
     test_split:
-        dataset_type: avsec2_enhanced
-        path:
+        dataset_type: grid_bc
+        path: datasets/grid_bc_unique_audios
         start: 0
-        end: 100
+        end: 500
         noise: false
         scaling: 1.0
 model:
     name: whisper
     model_type: base
-    path:
+    path: finetuned_models/base_exp
 debug: true
 extract_logprobs: true #always true
-word_timestamps: true #always true
-beam_size: 5 # always 5 in my experiments, no influence on parakeet
-subword_timestamps: false # false for avsec, true for grid
+word_timestamps: true #always true, no effect on Parakeet
+beam_size: 5 # always 5 in my experiments but for temperature runs (set to 1), no influence on parakeet
+subword_timestamps: true # false for avsec, true for grid, no influence on parakeet
 merge_punctuations: false # always false
+
 temperature: 0
 runs_per_sample: 1
-forced_alignment: other_tokens_loose
+
+forced_alignment: other_tokens_fixed
+forced_alignment_get_kw_from_fixed_index: true
