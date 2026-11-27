@@ -86,6 +86,4 @@ def print_snr_count():
 
 
 if __name__ == '__main__':
-    dataset = get_dataset(
-        DataSplitConfig(dataset_type='avsec2_enhanced', path=None, start=0, end=1., noise=False, scaling=1.0))
-    print(Counter(dataset["audio_path"]))
+    print_snr_count()

@@ -86,8 +86,8 @@ tar -xf clarity_CPC3_demo_data.v1_0.tar.gz
 find . -name "._*" -delete
 ```
 
-
 unrelated notes todo remove:
 nohup:
+
 
 nohup COMMAND > out.log 2>&1 &
