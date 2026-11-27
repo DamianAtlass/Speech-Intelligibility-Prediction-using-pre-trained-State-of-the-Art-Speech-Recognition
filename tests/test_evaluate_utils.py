@@ -39,17 +39,16 @@ def test_find_ordered_indices_throw_exception(transcript, keywords_to_find):
 
 
 
-@pytest.mark.parametrize(("string", "output", "exception"), [
-    ("one two three four five six", ["two", "four", "five"], False),
-    ("one two three four", ["two", "four"], True),
-    ("place red with j three again", ["red", "j", "three"], False),
+@pytest.mark.parametrize(("string", "output"), [
+    ("one two three four five six", ["two", "four", "five"]),
+    ("one two three four", ["two", "four", None]),
+    ("place red with j three again", ["red", "j", "three"]),
 ])
-def test_get_kw_by_index(string, output, exception):
-    try:
-        assert KeywordGetter.get_kw_by_index(string) == output
-        assert not exception
-    except ValueError:
-        assert exception
+def test_get_kw_by_index(string, output):
+
+    r = KeywordGetter.get_kw_by_index(string.split(), return_idx=False)
+    assert r == output
+
 
 @pytest.mark.parametrize(("transcript", "reference_kw", "result"), [
     ("one two three four five six", "two four five", ["two", "four", "five"]),

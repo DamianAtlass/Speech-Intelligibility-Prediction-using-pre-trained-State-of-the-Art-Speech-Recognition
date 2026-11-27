@@ -11,7 +11,7 @@ def test_corr_or_mut():
 
     r = corr_or_mut(
         df=df,
-        wer_col_or_kw_col="y",
+        wer_col_or_kw_col="wer_human_kw",
         col_name="x",
         special_metric="spearman_correlation",
         kw_idx=None

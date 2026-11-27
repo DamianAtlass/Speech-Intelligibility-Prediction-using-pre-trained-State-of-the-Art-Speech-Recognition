@@ -181,8 +181,8 @@ def evaluate_individual_run(config: InferenceConfig,
 
     CorrelationManager.calculate_and_save_correlations(
         df=df_single_run,
-        metrics = ["macroscopic_entropy", "mtd", "laptev", "entropy_kw_est",
-                   "wer_machine", "entropy_kw_from_time_align", "tad_kw", "laptev_kw_est", "laptev_kw_from_time_align"],
+        metrics = ["macroscopic_entropy", "mtd", "laptev", "entropy_kw_est", "entropy_kw_fixed",
+                   "wer_machine", "entropy_kw_from_time_align", "tad_kw", "tad_kw_fixed", "laptev_kw_est", "laptev_kw_fixed","laptev_kw_from_time_align"],
         save_dir=results_dir)
 
     dir_plots = results_dir / "plots"
@@ -946,18 +946,21 @@ def get_summary(df: pd.DataFrame,
 class KeywordGetter:
 
     @staticmethod
-    def get_kw_by_index(string) -> list[str]:
-        """
-        Return only the words at the keyword indices. Only use when you expect the correct length of 6 words.
-        """
-        string = string.split()
-        if len(string) != 6:
-            raise ValueError(f"Expected 6 words, got {len(string)}")
-
+    def get_kw_by_index(words: list[str], return_idx=False) -> list[str|None]|list[int|None]:
+        assert isinstance(words, list)
         keywords_index = [1, 3, 4]
 
-        str_list = [s for i,s in enumerate(string) if i in keywords_index]
-        return str_list
+        indexes: list[int|None] = []
+        for i in keywords_index:
+            if len(words)-1>= i:
+                indexes.append(i)
+            else:
+                indexes.append(None)
+
+        if return_idx:
+            return indexes
+        else:
+            return [None if i is None else words[i] for i in indexes]
 
     @staticmethod
     def get_kw_using_needle_man_wunsch_alignments(
@@ -1358,7 +1361,7 @@ class MetricWrapper:
             length_of_transcript_in_tokens = len(transcript_alignments[trans_idx]["tokens"])
             # original formula states frame length, but that's an DNN/HMM based model. Should mostly be 1 with grid/bc
 
-            tad = abs(trans_start - ref_start) + abs(trans_end - ref_end)
+            tad = (abs(trans_start - ref_start) + abs(trans_end - ref_end))/length_of_transcript_in_tokens
             tad_per_kw.append(tad)
 
         return tad_per_kw
@@ -1370,11 +1373,7 @@ class MetricWrapper:
         return result
 
 class LaptevGinsburgConfidence:
-    # 0.6: -0.72
-    # 0.7: -0.73
-    # 0.8: -0.74
-    # 0.9: -0.74
-    # 0.95:
+
     @classmethod
     def exponentially_normalized_entropy_based_confidence(cls, p: torch.Tensor, alpha: float) -> torch.Tensor:
         l = len(p)
@@ -1527,7 +1526,7 @@ def get_data(
 
         #post-processing
         if dataset_type in ["grid", "grid_bc"]:
-            references_kw: list[list[str]] = [KeywordGetter.get_kw_by_index(o) for o in references]
+            references_kw: list[list[str]] = [KeywordGetter.get_kw_by_index(o.split()) for o in references]
         machine_transcripts: list[str] = normalize(machine_transcripts)
 
         if dataset_type == avesc2_enhanced:
@@ -1639,7 +1638,6 @@ def get_data(
     def eval_df():
 
         # for logprobs
-        entropy_kw_est: list[list[float|torch.nan]] = []
         macroscopic_entropy = []
         machine_transcript_kw_est_idx: list[list[int|None]] = []
         machine_transcript_kw_est: list[list[str|None]] = []
@@ -1649,20 +1647,27 @@ def get_data(
         #for time_alignments
         machine_transcript_kw_from_time_align: list[list[str|None]] = []
         machine_transcript_kw_from_time_align_idx: list[list[int|None]] = []
+        machine_transcript_kw_fixed: list[list[str|None]] = []
+        machine_transcript_kw_fixed_idx: list[list[int | None]] = []
         entropy_kw_from_time_align: list[list[float|torch.nan]] = []
+        entropy_kw_est: list[list[float|torch.nan]] = []
+        entropy_kw_fixed: list[list[float|torch.nan]] = []
         #for tad
         time_alignment_difference: list[list[float|torch.nan]] = []
+        time_alignment_difference_fixed: list[list[float|torch.nan]] = []
         # for Laptev / Ginsburg confidence
         laptev: list = []
         laptev_alpha: list[dict] = []
         laptev_kw_est: list = []
         laptev_kw_from_time_align: list = []
+        laptev_kw_fixed: list = []
 
         no_transcript_counter = 0
 
         nan_posterior_counter = 0
         nan_kw_posterior_counter_est = 0
         nan_kw_posterior_counter_from_time_align = 0
+        nan_kw_posterior_counter_fixed = 0
 
 
         for index, row in tqdm(df.iterrows(), total=len(df), smoothing=0):
@@ -1680,6 +1685,13 @@ def get_data(
                 laptev.append(torch.nan)
                 laptev_kw_est.append([None, None, None])
                 laptev_kw_from_time_align.append([None, None, None])
+
+                machine_transcript_kw_fixed.append([None, None, None])
+                machine_transcript_kw_fixed_idx.append([None, None, None])
+
+                entropy_kw_fixed.append([torch.nan, torch.nan, torch.nan])
+
+                laptev_kw_fixed.append([torch.nan, torch.nan, torch.nan])
 
                 laptev_alpha.append({k: {"min": torch.nan, "mean": torch.nan} for k in alpha_values})
 
@@ -1729,16 +1741,15 @@ def get_data(
                 mean_temporal_distance.append(MetricWrapper.calculate_mtd(posteriors_no_nan))
 
                 # calculate mtd with different
-                if model_name=="parakeet":
-                    tmp_mtd_with_delta_t = {
-                        i: MetricWrapper.calculate_mtd_with_stride(
-                            decoded_tokens_with_blanks=decoded_tokens_with_timestamps,
-                            posteriors=logprobs_with_timestamps_or_blanks.exp(),
-                            delta_t=i,
-                            skip_blanks=True,
-                        ) for i in mtd_delta_t_list
-                    }
-                    mtd_different_delta_t.append(tmp_mtd_with_delta_t)
+                tmp_mtd_with_delta_t = {
+                    i: MetricWrapper.calculate_mtd_with_stride(
+                        decoded_tokens_with_blanks=decoded_tokens_with_timestamps,
+                        posteriors=logprobs_with_timestamps_or_blanks.exp(),
+                        delta_t=i,
+                        skip_blanks=True,
+                    ) for i in mtd_delta_t_list
+                }
+                mtd_different_delta_t.append(tmp_mtd_with_delta_t)
 
                 # calculate microscopic and macroscopic entropy
                 entropies_per_token = torch.full(size=(len(posteriors),), fill_value=torch.nan).to(device)
@@ -1758,13 +1769,12 @@ def get_data(
 
                 del posteriors, posteriors_no_nan
 
-                ## 1) get kw idx by: get_only_keywords_with_different_approaches
                 words: list[str] = dg.get_words(decoded_tokens_without_timestamp_tokens, row["transcript_alignments"])
                 words_to_token_idx: list[list[int]] = dg.get_word_token_idx(decoded_tokens_without_timestamp_tokens, row["transcript_alignments"])
                 assert len(words) == len(words_to_token_idx)
                 assert len(decoded_tokens_without_timestamp_tokens) == sum([len(o) for o in words_to_token_idx])
 
-                ### find "correct" kw position
+                ### find "correct" kw positions
                 words: list[str] = [o.lower().strip() for o in words]
                 words = normalize(
                     strings=words,
@@ -1773,6 +1783,32 @@ def get_data(
                     apply_werpy_normalize=False)
                 normalized_decoded_tokens_without_timestamps_list.append(words)
 
+                ####fixed kw idx
+                fixed_transcript_kw_idx: list[int|None] = KeywordGetter.get_kw_by_index(words, return_idx=True)
+                fixed_transcript_kw: list[str|None] = KeywordGetter.get_kw_by_index(words, return_idx=False)
+                machine_transcript_kw_fixed_idx.append(fixed_transcript_kw_idx)
+                machine_transcript_kw_fixed.append(fixed_transcript_kw)
+
+                tmp_kw_entropy: list[float | np.nan] = pick_correct_token_values(
+                    value_per_token=entropies_per_token,
+                    kw_indexes=fixed_transcript_kw_idx,
+                    aggr="mean",
+                    words_to_token_idx=words_to_token_idx)
+
+                nan_kw_posterior_counter_fixed += torch.Tensor(tmp_kw_entropy).isnan().sum().item()  # collect nan posteriors due to false timestamps
+                entropy_kw_fixed.append(tmp_kw_entropy)
+
+                tmp_kw_laptev: list[float | np.nan] = pick_correct_token_values(
+                    value_per_token=laptev_per_token,
+                    kw_indexes=fixed_transcript_kw_idx,
+                    aggr="min",
+                    words_to_token_idx=words_to_token_idx)
+                laptev_kw_fixed.append(tmp_kw_laptev)
+
+                del tmp_kw_entropy, tmp_kw_laptev
+
+
+                ### phoneticall estimated kw idx
                 estimated_transcript_kw_idx_per_word = cast(list[int | None], KeywordGetter.get_kw_using_mixed_approaches(
                      reference_kw=row["reference_kw"],
                      transcript=words,
@@ -1856,17 +1892,27 @@ def get_data(
                     add_offset=model_name=="whisper",)
                 )
 
+                time_alignment_difference_fixed.append(MetricWrapper.calculate_tad(
+                    reference_alignments=ref_alignments,
+                    transcript_alignments=row["transcript_alignments"],
+                    machine_transcript_kw_idx=fixed_transcript_kw_idx,
+                    add_offset=model_name == "whisper", )
+                )
+
         df["macroscopic_entropy"] = macroscopic_entropy
         df["laptev"] = laptev
         df["laptev_alpha"] = laptev_alpha
         df["laptev_kw_est"] = laptev_kw_est
+        df["laptev_kw_fixed"] = laptev_kw_fixed
         df["machine_transcript_kw_est_idx"] = machine_transcript_kw_est_idx
         df["machine_transcript_kw_est"] = machine_transcript_kw_est
+        df["machine_transcript_kw_fixed_idx"] = machine_transcript_kw_fixed_idx
+        df["machine_transcript_kw_fixed"] = machine_transcript_kw_fixed
         df["entropy_kw_est"] = entropy_kw_est
+        df["entropy_kw_fixed"] = entropy_kw_fixed
         df["mtd"] = mean_temporal_distance
         df["normalized_decoded_tokens_without_timestamps"] = normalized_decoded_tokens_without_timestamps_list
-        if model_name=="parakeet":
-            df["mtd_different_delta_t"] = mtd_different_delta_t
+        df["mtd_different_delta_t"] = mtd_different_delta_t
         del (macroscopic_entropy, machine_transcript_kw_est_idx, machine_transcript_kw_est, entropy_kw_est)
 
         if word_timestamps:
@@ -1875,6 +1921,7 @@ def get_data(
             df["machine_transcript_kw_from_time_align_idx"] = machine_transcript_kw_from_time_align_idx
             df["laptev_kw_from_time_align"] = laptev_kw_from_time_align
             df["tad_kw"] = time_alignment_difference
+            df["tad_kw_fixed"] = time_alignment_difference_fixed
 
 
         data = {

@@ -21,9 +21,12 @@ rows_prediction_normal = [
     ["wer_machine"],
     ["macroscopic_entropy", "mtd", "laptev"],
 
+    ["entropy_kw_fixed"],
     ["entropy_kw_est"],
     ["entropy_kw_from_time_align"],
     ["tad_kw"],
+    ["tad_kw_fixed"],
+    ["laptev_kw_fixed"],
     ["laptev_kw_est"],
     ["laptev_kw_from_time_align"],
     ["entropy_kw_from_time_align", "tad_kw"],
@@ -31,6 +34,7 @@ rows_prediction_normal = [
 
 avsec = [
     ["entropy_kw_est"],
+    #["laptev_kw_est"],
 
     ["wer_machine"],
     ["macroscopic_entropy"],

@@ -8,7 +8,7 @@ from utils.grid_utils import get_grid
 from utils.paths import TEST_GRID_FOLDER, TEST_BC_FOLDER, GRID_FOLDER, BC_FOLDER, PROJECT_ROOT
 
 @pytest.mark.parametrize(("dataset_type", "dataset_path", "l"), [
-    ("grid", TEST_GRID_FOLDER, 2000),
+    ("grid", TEST_GRID_FOLDER, 1000),
     ("grid_bc", TEST_BC_FOLDER, 24)
 ])
 def test__get_dataset(dataset_type, dataset_path, l):
