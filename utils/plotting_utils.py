@@ -49,7 +49,11 @@ labels_dict_long = {
     "entropy_kw_est_var": "variance of the entropy",
     "mtd_var": "variance of the MTD",
     "wer_human_kw": "WER of human results",
-    "mtd_different_delta_t": "MTD with different delta_t"
+    "mtd_different_delta_t": "MTD with different delta_t",
+    "entropy_kw_fixed": "entropy",
+    "laptev_kw_fixed": "Laptev-Ginsburg-Confidence",
+    "tad_kw_fixed": "TAD",
+
 }
 
 labels_dict_short = {
@@ -75,7 +79,11 @@ labels_dict_short = {
     "dispersion_kw": "Dispersion",
     "wer_human_kw": "WER of human results",
     "mtd_var": "var. of the MTD",
-    "mtd_different_delta_t": "MTD"
+    "mtd_different_delta_t": "MTD",
+    "entropy_kw_fixed": "entropy",
+    "laptev_kw_fixed": "Laptev-Ginsburg-Confidence",
+    "tad_kw_fixed": "TAD",
+
 }
 def get_label(s: str, l: Literal["long", "short"] = "long") -> str:
     return labels_dict_long[s] if l=="long" else labels_dict_short[s]

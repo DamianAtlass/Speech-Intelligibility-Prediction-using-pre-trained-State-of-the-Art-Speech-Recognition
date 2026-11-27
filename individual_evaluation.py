@@ -29,20 +29,20 @@ def plot_graphs():
          "path": "inferences/grid_bc_parakeet_v4",
          "restricted_vocab": False, })
 
-    e_whisper_default_and_finetuned = Evaluator(dataframes=[df_turbo_default, df_turbo_finetuned], save_at="whisper_default_and_finetuned")
+    e_whisper_default_and_finetuned = Evaluator(dataframes=[df_turbo_default, df_turbo_finetuned], save_dir="whisper_default_and_finetuned")
 
     e_whisper_default_and_finetuned.plot_training_progress(save_at="whisper_training_progress.png")
 
-    e_para_default_and_finetuned = Evaluator(dataframes=[df_para_default, df_para_finetuned], save_at="para_default_and_finetuned")
+    e_para_default_and_finetuned = Evaluator(dataframes=[df_para_default, df_para_finetuned], save_dir="para_default_and_finetuned")
     e_para_default_and_finetuned.plot_training_progress(save_at="para_training_progress.png")
 
-    e_turbo_finetuned = Evaluator(dataframes=[df_turbo_finetuned], save_at="singular_turbo")
+    e_turbo_finetuned = Evaluator(dataframes=[df_turbo_finetuned], save_dir="singular_turbo")
     e_turbo_finetuned.calculate_stoi_corr()
 
-    e_para_finetuned = Evaluator(dataframes=[df_para_finetuned], save_at="singular_para")
+    e_para_finetuned = Evaluator(dataframes=[df_para_finetuned], save_dir="singular_para")
 
 
-    e_turbo_and_parakeet = Evaluator([df_turbo_finetuned, df_para_finetuned], save_at="singular_turbo_and_parakeet")
+    e_turbo_and_parakeet = Evaluator([df_turbo_finetuned, df_para_finetuned], save_dir="singular_turbo_and_parakeet")
 
     e_turbo_and_parakeet.barplot_x_to_snr(col_name="wer_machine", plot_human_wer=True, save_at="wer_machine_and_humans.png")
 
@@ -116,11 +116,12 @@ def generate_predictor_summary():
 
 def generate_correlation_summary():
     paths = [
-        #grid
+        #grid whisper
+        "inferences/grid_bc_turbo_default",
         "inferences/grid_bc_turbo_v4",
-        "inferences/grid_bc_temp0.25_turbo_v4",
-        #avsec
-        "inferences/avsec_parakeet_defaut",
+        #grid para
+        "inferences/grid_bc_parakeet_default",
+        "inferences/grid_bc_parakeet_v4",
         #"inferences/avsec_turbo_default",
     ]
     configs = [load_config(Path(p) / "config.yaml") for p in paths]
@@ -136,8 +137,8 @@ def plots_wip():
                                            "path": "inferences/grid_bc_parakeet_v4",
                                            "restricted_vocab": False, })
 
-    e = Evaluator([df_para_default, df_para_finetuned], save_at="wip")
+    e = Evaluator([df_para_default, df_para_finetuned], save_dir="wip")
 
 
 if __name__ == '__main__':
-    plot_graphs()
+    generate_correlation_summary()

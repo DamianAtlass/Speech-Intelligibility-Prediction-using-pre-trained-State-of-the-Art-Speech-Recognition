@@ -15,9 +15,9 @@ from utils.plotting_utils import plot_wer_to_snr, boxplot_corr_per_listener, bar
 
 class Evaluator:
 
-    def __init__(self, dataframes: list[pd.DataFrame], save_at: str):
+    def __init__(self, dataframes: list[pd.DataFrame], save_dir: str):
         self.df = self.merge_dataset_from_multiple_runs(dataframes)
-        self.save_dir = indi_eval_folder / save_at
+        self.save_dir = indi_eval_folder / save_dir
 
         if not self.save_dir.exists():
             self.save_dir.mkdir(parents=True, exist_ok=True)
@@ -53,13 +53,13 @@ class Evaluator:
                 df = pd.concat([df, df_run], ignore_index=True)
         return df
 
-    def plot_wer(self):
+    def plot_wer(self, kw_col="machine_transcript_kw", save_at=None):
         plot_wer_to_snr(
-            self.df[["human_transcript_kw", "machine_transcript_kw", "snr", "reference", "reference_kw", "name"]],
-            trans_col="machine_transcript_kw",
+            self.df[["human_transcript_kw", kw_col, "snr", "reference", "reference_kw", "name"]],
+            trans_col=kw_col,
             ref_col="reference_kw",
             shifting_attribute="name",
-            output_path=self.save_dir)
+            save_at=self.save_dir/save_at if save_at else None)
 
     def plot_corr(self):
         boxplot_corr_per_listener(
