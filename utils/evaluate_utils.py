@@ -1229,6 +1229,11 @@ class MetricWrapper:
                     lambda x: consider_old_value(x)["focus"]["token_or_id"].strip() in possible_keywords if isinstance(x, dict) else True
                 )]
 
+            if len(rows_single_keyword_position) == 1:
+                #if only the original transcript can be found for this keyword, because there wasnt a keyword found during forced alignment
+                dispersion_values.append(torch.nan)
+                continue
+
             assert len(rows_single_keyword_position) == len(possible_keywords) or len(
                 rows_single_keyword_position) == len(possible_keywords) + 1
 

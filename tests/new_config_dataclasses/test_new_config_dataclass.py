@@ -49,6 +49,7 @@ config_dict = [
 'runs_per_sample': 1,
 'debug': True,
 'forced_alignment': False,
+"forced_alignment_get_kw_from_fixed_index": False,
 'model':{
     'name': 'whisper',
     'model_type': 'base',
@@ -89,7 +90,8 @@ InferenceConfig(
     temperature=0,
     runs_per_sample=1,
     model=ModelConfig(name="whisper", model_type="base", path=PosixPath('finetuned_models/foo')),
-    forced_alignment=False
+    forced_alignment=False,
+    forced_alignment_get_kw_from_fixed_index=False,
 )
 ]
 

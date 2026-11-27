@@ -108,6 +108,7 @@ class InferenceConfig(BaseConfig):
     # "full_sequence" -> "other_tokens_fixed"
     # "only_keyword" -> "other_tokens_loose"
     forced_alignment: bool|Literal["other_tokens_fixed", "other_tokens_loose"] = False
+    forced_alignment_get_kw_from_fixed_index: bool = False
 
     def __post_init__(self):
         super().__post_init__()

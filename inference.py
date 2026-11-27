@@ -253,9 +253,13 @@ def inference_whisper_with_forced_alignment_grid(
     regular_run_data = inference_whisper(model, config, sample, device, run, counter)
     #############################################
     #############################################
-    keywords, kw_token_idx = get_kw_dirty(regular_run_data, apply_offset=config.model.name=="whisper")
+    keywords, kw_token_idx = get_kw_dirty(
+        regular_run_data,
+        apply_offset=config.model.name=="whisper",
+        get_kw_from_fixed_index=config.forced_alignment_get_kw_from_fixed_index
+    )
 
-    keywords_norm = normalize(keywords)
+    keywords_norm = [None if k is None else normalize([k])[0] for k in keywords]
     keywords_in_regular_transcript = 0
 
     keywords_in_regular_transcript = sum(1 for i, v in enumerate(list(grid_kw_vocab.values())) if keywords_norm[i] in v)
@@ -266,6 +270,9 @@ def inference_whisper_with_forced_alignment_grid(
 
     for i, kw_label in enumerate(grid_kw_labels):
         kw_pos: int = kw_token_idx[i]
+        if kw_pos is None:
+            logger.info("Keyword position is None")
+            continue
         kw_for_forced_alignment = grid_kw_vocab[kw_label].copy()
         if keywords_norm[i] in kw_for_forced_alignment:
             kw_for_forced_alignment.remove(keywords_norm[i])
@@ -292,7 +299,8 @@ def inference_whisper_with_forced_alignment_grid(
             counter_fa+=1
             logger.info(f"{forced_alignment_options = } ({counter_fa}/{expected_length})")
             inference_whisper(model, config, sample, device, run, counter, forced_alignment_options)
-    assert expected_length == counter_fa
+    if not config.forced_alignment_get_kw_from_fixed_index:
+        assert expected_length == counter_fa
 
 
 def inference_whisper_with_forced_alignment_avsec(
@@ -381,7 +389,11 @@ def inference_whisper_with_forced_alignment_avsec(
     assert expected_length == counter_fa
 
 
-def get_kw_dirty(data: dict, apply_offset: bool) -> tuple[list[str|None], list[list[int] | None]]:
+def get_kw_dirty(
+        data: dict,
+        apply_offset: bool,
+        get_kw_from_fixed_index: bool = False
+) -> tuple[list[str|None], list[list[int] | None]]:
     """
     Uses the same workflow as in evaluate_utils.py to get the right kw positions / tokens.
     """
@@ -399,10 +411,14 @@ def get_kw_dirty(data: dict, apply_offset: bool) -> tuple[list[str|None], list[l
     for o in transcript_alignment:
         o["word"] = normalize([o["word"]], apply_separate_numbers_from_letter=False, apply_werpy_normalize=False, )[0]
 
-    kw_word_idx_list = KeywordGetter.get_kw_idx_through_time_alignments(
-        reference_alignments=ref_alignments,
-        transcript_alignments=transcript_alignment,
-        apply_offset=apply_offset)
+
+    if get_kw_from_fixed_index:
+        kw_word_idx_list:list[int|None] = KeywordGetter.get_kw_by_index(words=[w["word"] for w in transcript_alignment], return_idx=True)
+    else:
+        kw_word_idx_list = KeywordGetter.get_kw_idx_through_time_alignments(
+            reference_alignments=ref_alignments,
+            transcript_alignments=transcript_alignment,
+            apply_offset=apply_offset)
 
     # assume this all works with a finetuned model and dont care about exceptions with default models
     keywords = [(None if o is None else decoded_tokens_without_timestamp_tokens[o]) for o in kw_word_idx_list]
@@ -502,7 +518,7 @@ def inference(config: InferenceConfig, dataset: DatasetDict, device: torch.devic
 
     test_set = test_set.add_column("internal_sample_id", list(range(len(test_set))))
 
-    #test_set = test_set.filter(lambda sample: sample["audio_path"]=='datasets/GridIntelligibilityDatabase/BC2007wavs/BC2007/m12/6/s5_bbar7s.wav')
+    #test_set = test_set.filter(lambda sample: sample["snr_db"]=="-14")
     if config.model.name =="whisper":
         inference_loop_whisper(config, model, test_set, device)
     elif config.model.name =="parakeet":
