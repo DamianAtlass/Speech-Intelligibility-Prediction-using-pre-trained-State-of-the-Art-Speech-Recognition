@@ -15,6 +15,8 @@ from utils.dataset_utils import grid_bc_save_dataset_with_unique_audio_samples
 
 from utils.cpc_utils import parse_and_save_cpc, get_cpc
 from collections import Counter
+from utils.models_utils import load_model
+import sip_whisper
 
 
 def inspect_df(path: Path, device: torch.device | None = None):
@@ -57,16 +59,17 @@ def nemo_sandbox():
 
 def run_once():
     # get BC with unique audio files
-    grid_bc_save_dataset_with_unique_audio_samples()
+    #grid_bc_save_dataset_with_unique_audio_samples()
 
     # get grid with noise added to audio files (and not via transformation)
     grid_with_noise = "datasets/grid_with_noise"
     shutil.copytree(src="datasets/grid", dst=grid_with_noise)
+    shutil.rmtree(Path(grid_with_noise)/"saved_dataset")
 
     override_noised_dataset_as_files(target_folder=grid_with_noise)
     remove_bc_samples_from_grid_dataset(source=grid_with_noise, dest="datasets/grid_with_noise_without_bc_sentences")
 
-    calculate_and_save_stoi_for_bc()
+    #calculate_and_save_stoi_for_bc()
 
 
 def print_snr_count():
