@@ -946,16 +946,25 @@ def get_summary(df: pd.DataFrame,
 class KeywordGetter:
 
     @staticmethod
-    def get_kw_by_index(words: list[str], return_idx=False) -> list[str|None]|list[int|None]:
+    def get_kw_by_index(
+            reference: list[str],
+            words: list[str],
+            return_idx=False) -> list[str|None]|list[int|None]:
+        assert isinstance(reference, list)
         assert isinstance(words, list)
+        assert len(reference) == 6
+
         keywords_index = [1, 3, 4]
 
         indexes: list[int|None] = []
         for i in keywords_index:
-            if len(words)-1>= i:
-                indexes.append(i)
+            if reference[i] in words: #check if correct word is on wrong position
+                indexes.append(words.index(reference[i]))
             else:
-                indexes.append(None)
+                if len(words)-1>= i:
+                    indexes.append(i)
+                else:
+                    indexes.append(None)
 
         if return_idx:
             return indexes
@@ -1531,7 +1540,9 @@ def get_data(
 
         #post-processing
         if dataset_type in ["grid", "grid_bc"]:
-            references_kw: list[list[str]] = [KeywordGetter.get_kw_by_index(o.split()) for o in references]
+            references_kw: list[list[str]] = [
+                [o.split()[i] for i in grid_kw_indexes] for o in references
+            ]
         machine_transcripts: list[str] = normalize(machine_transcripts)
 
         if dataset_type == avesc2_enhanced:
@@ -1789,8 +1800,8 @@ def get_data(
                 normalized_decoded_tokens_without_timestamps_list.append(words)
 
                 ####fixed kw idx
-                fixed_transcript_kw_idx: list[int|None] = KeywordGetter.get_kw_by_index(words, return_idx=True)
-                fixed_transcript_kw: list[str|None] = KeywordGetter.get_kw_by_index(words, return_idx=False)
+                fixed_transcript_kw_idx: list[int|None] = KeywordGetter.get_kw_by_index(row["reference"].split(),words, return_idx=True)
+                fixed_transcript_kw: list[str|None] = KeywordGetter.get_kw_by_index(row["reference"].split(), words, return_idx=False)
                 machine_transcript_kw_fixed_idx.append(fixed_transcript_kw_idx)
                 machine_transcript_kw_fixed.append(fixed_transcript_kw)
 

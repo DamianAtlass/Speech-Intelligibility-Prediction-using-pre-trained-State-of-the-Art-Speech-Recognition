@@ -413,7 +413,10 @@ def get_kw_dirty(
 
 
     if get_kw_from_fixed_index:
-        kw_word_idx_list:list[int|None] = KeywordGetter.get_kw_by_index(words=[w["word"] for w in transcript_alignment], return_idx=True)
+        kw_word_idx_list:list[int|None] = KeywordGetter.get_kw_by_index(
+            reference=data["sentence"].split(),
+            words=[w["word"] for w in transcript_alignment],
+            return_idx=True)
     else:
         kw_word_idx_list = KeywordGetter.get_kw_idx_through_time_alignments(
             reference_alignments=ref_alignments,
