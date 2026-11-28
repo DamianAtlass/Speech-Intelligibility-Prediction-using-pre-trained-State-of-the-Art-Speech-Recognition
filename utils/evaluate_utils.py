@@ -1,7 +1,6 @@
 import json
 import shutil
-from abc import abstractmethod
-from typing import Tuple, List, Literal, cast, Callable
+from typing import Literal, cast, Callable
 import pandas as pd
 import torch
 from torch.distributions import Categorical
@@ -10,30 +9,25 @@ import logging
 import numpy as np
 from tqdm import tqdm
 import os
-import math
-import xlsxwriter
 
 from logistic_regression import build_predictors
+from utils.DataGetter import DataGetterWhisper, DataGetterParakeet
+from utils.KeywordGetter import KeywordGetter
+from utils.MetricWrapper import MetricWrapper, consider_old_value
+from utils.ResultManager import get_results_dir, CorrelationManager
 from utils.logging_utils import catch_time
 from utils.plotting_utils import plot_regr_line_for_spearman_corr, plot_metrics, \
-    plot_wer_to_snr, boxplot_corr_per_listener, plot_microscopic_x_to_snr, plot_x_to_snr, \
+    plot_wer_to_snr, boxplot_corr_per_listener, plot_x_to_snr, \
     boxplot_microscopic_special_metric_per_keyword, join_kw_list, box_or_barplot_microscopic_x_to_snr, barplot_x_to_snr, plot_corr_for_laptev_alphas,\
     get_label, AvsecPlotter
 from utils.werpy_utils import normalize
-from utils.wer_needleman_wunsch import wer_needleman_wunsch, wer_needleman_wunsch_per_sample, _needlemann_wunsch
+from utils.wer_needleman_wunsch import wer_needleman_wunsch, wer_needleman_wunsch_per_sample
 from utils.dataset_utils import get_dataset
 from utils.variables import *
-from utils.correlation_metrics import corr_or_mut
 
 logger = logging.getLogger(__name__)
 from utils.new_config_dataclass import InferenceConfig
 
-from panphon.distance import Distance
-dist = Distance()
-
-from phonemizer.backend import EspeakBackend
-backend = EspeakBackend("en-us")
-phonemize = backend.phonemize
 
 def ds_organizer(
         dataset_type: Literal["sentence", "grid_bc", "libri", "avsec2_enhanced"],
@@ -56,28 +50,6 @@ def remove_nan(x: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, torch.Te
     is_nan = torch.isnan(x) | torch.isnan(y)
     return x[~is_nan], y[~is_nan]
 
-def find_ordered_indices(transcript: list, keywords_to_find: list) -> list[int]:
-    indices = []
-    j = 0  # pointer for keywords
-
-    assert [transcript.index(s) for s in keywords_to_find if s is not None] or True # no exception being thrown is assert enough
-
-    for i, val in enumerate(transcript):
-        if j < len(keywords_to_find):
-            if keywords_to_find[j] is None:
-                indices.append(None)
-                j+=1
-                continue
-
-            if val == keywords_to_find[j]:
-                indices.append(i)
-                j += 1
-                if j == len(keywords_to_find):
-                    break
-    rest = len(keywords_to_find) - len(indices)
-    indices.extend([None for _ in range(rest)])
-    assert len(indices) == len(keywords_to_find)
-    return indices
 
 def ref_alignments_to_seconds_and_rm_non_words(ref_alignments: list[dict]) -> list[dict]:
     for r in ref_alignments:
@@ -153,9 +125,9 @@ def plot_regr_lines(df: pd.DataFrame, config: InferenceConfig):
     return summary
 
 
-def evaluate_individual_run(config: InferenceConfig,
-                            df_single_run: pd.DataFrame,
-                            restrict_vocab: bool) -> None:
+def evaluate_individual_run_grid(config: InferenceConfig,
+                                 df_single_run: pd.DataFrame,
+                                 restrict_vocab: bool) -> None:
     results_dir = get_results_dir(config.output_path) / ("results_restrict_vocab" if restrict_vocab else "results_full_vocab")
     if config.data.test_split.dataset_type == ["grid_bc"]:
         assert has_even_snrs(df_single_run)
@@ -858,7 +830,7 @@ def evaluate_forced_alignment_run(
     dir_disp_plots = get_results_dir(output_path) / vocab_dir / "plots" / "dispersion"
     dir_disp_plots.mkdir(exist_ok=True, parents=True)
 
-    CorrelationManager.calculate_and_save_correlations(df=grouped_df,metrics=["dispersion_kw"], save_dir=dir_disp_plots)
+    CorrelationManager.calculate_and_save_correlations(df=grouped_df, metrics=["dispersion_kw"], save_dir=dir_disp_plots)
 
     if not is_avsec:
         box_or_barplot_microscopic_x_to_snr(
@@ -901,7 +873,7 @@ def calculate_changing_words(group: pd.DataFrame) -> int:
     for i in keyword_idx:
         or_trans = original_transcript.copy()
         or_trans.pop(i)
-        df_kw = group[group["forced_alignment_options"].apply(lambda x: consider_old_value(x)["focus"]["position"]==i)]
+        df_kw = group[group["forced_alignment_options"].apply(lambda x: consider_old_value(x)["focus"]["position"] == i)]
         transcripts = df_kw["machine_transcript"]
         for t in transcripts:
             t: list[str] = t.split()
@@ -943,479 +915,7 @@ def get_summary(df: pd.DataFrame,
     return summary
 
 
-class KeywordGetter:
-
-    @staticmethod
-    def get_kw_by_index(
-            reference: list[str],
-            words: list[str],
-            return_idx=False) -> list[str|None]|list[int|None]:
-        assert isinstance(reference, list)
-        assert isinstance(words, list)
-        assert len(reference) == 6
-
-        keywords_index = [1, 3, 4]
-
-        indexes: list[int|None] = []
-        for i in keywords_index:
-            if reference[i] in words: #check if correct word is on wrong position
-                indexes.append(words.index(reference[i]))
-            else:
-                if len(words)-1>= i:
-                    indexes.append(i)
-                else:
-                    indexes.append(None)
-
-        if return_idx:
-            return indexes
-        else:
-            return [None if i is None else words[i] for i in indexes]
-
-    @staticmethod
-    def get_kw_using_needle_man_wunsch_alignments(
-            reference: list[str],
-            transcript: list[str],
-            return_idx=False) -> list[str] | list[int]:
-        """
-        Use alignment to return only the words at the keywords of string at the keyword indices. Input should be normalized and already split.
-        """
-        ref_keywords_index = [1, 3, 4]
-        assert isinstance(reference, list), "reference must be a list!"
-        assert isinstance(transcript, list), "string must be a list!"
-
-        assert len(reference) == 6 # grid samples are 6-words-long
-        ref_align, trans_align = _needlemann_wunsch(reference=reference, transcript=transcript)
-        ref_aligned_indices = [ref_align.index(reference[i]) for i in ref_keywords_index]
-
-        trans_keywords = [trans_align[i] for i in ref_aligned_indices]
-        assert len(trans_keywords) <= 3
-        if return_idx:
-            trans_keywords_indices = find_ordered_indices(transcript, trans_keywords)
-            if l:=trans_keywords_indices[len(trans_keywords_indices)-1]:
-                assert l < len(transcript)# last index cannot be greater than length of original string
-            return trans_keywords_indices
-
-        return trans_keywords
-
-    @staticmethod
-    def get_kw_by_identity(
-            reference_kw: list[str],
-            transcript: list[str],
-            return_idx=False) -> list[str|None]|list[int|None]:
-        """
-        Only return idx of correct keywords.
-        """
-        r = []
-        for kw in reference_kw:
-            if kw in transcript:
-                r.append(transcript.index(kw) if return_idx else kw)
-            else:
-                r.append(None)
-
-        rest = len(reference_kw) - len(r)
-        r.extend([None for _ in range(rest)])
-        return r
-
-    @staticmethod
-    def get_kw_using_mixed_approaches(
-        reference_kw: list[str],
-        transcript: list[str],
-        return_idx=False) -> list[str]|list[int|None]:
-
-        re = lambda x: transcript.index(x) if return_idx else x
-
-        keywords_or_indices = []
-        for kw, expected_kw_position, other_options in zip(reference_kw, [1,3,4], grid_kw_vocab.values()):
-            if kw in transcript:
-                keywords_or_indices.append(re(kw))
-            else:
-                added = False
-                #check if kw_varient at expected position
-                if len(transcript)>=expected_kw_position+1 and (word:=transcript[expected_kw_position]) in other_options:
-                    keywords_or_indices.append(re(word))
-                    continue
-
-                # search kw option in whole transcript
-                for word in transcript:
-                    if word in other_options:
-                        keywords_or_indices.append(re(word))
-                        added = True
-                        break
-                if added:
-                    continue
-                else:
-                    kw_phonemized = phonemize([kw])[0]
-                    phonetic_transcript = phonemize(transcript)
-                    distance = [dist.feature_edit_distance(source=kw_phonemized, target=o) for o in phonetic_transcript]
-
-                    idx = distance.index(min(distance))
-                    keywords_or_indices.append(idx if return_idx else transcript[idx])
-
-        if return_idx:
-            rest = len(reference_kw) - len(keywords_or_indices)
-            keywords_or_indices.extend([None for _ in range(rest)])
-        return keywords_or_indices
-
-    @staticmethod
-    def get_kw_using_phonetic_similarity(
-        reference_kw: list[str],
-        transcript: list[str],
-        return_idx=False) -> list[str]|list[int|None]:
-        error_threshold = float("inf")
-
-        r = []
-        for kw in reference_kw:
-            if kw in transcript:
-                r.append(transcript.index(kw) if return_idx else kw)
-            else:
-                kw_phonemized = phonemize([kw])[0]
-                phonetic_transcript = phonemize(transcript)
-                distance = [dist.feature_edit_distance(source=kw_phonemized, target=o) for o in phonetic_transcript]
-
-                if min(distance) <= error_threshold:
-                    idx = distance.index(min(distance))
-                    r.append(idx if return_idx else transcript[idx])
-                else:
-                    raise RuntimeError("Should never reach here if error_threshold == inf")
-                    r.append(None)
-
-        if return_idx:
-            rest = len(reference_kw) - len(r)
-            r.extend([None for _ in range(rest)])
-        return r
-
-    @staticmethod
-    def get_kw_by_accepting_other_options_from_vocab(
-            reference_kw: list[str],
-            transcript: list[str],
-            return_idx=False) -> list[str] | list[int | None]:
-        r = []
-        for kw, other_options in zip(reference_kw, grid_kw_vocab.values()):
-            if kw in transcript:
-                r.append(transcript.index(kw) if return_idx else kw)
-            else:
-                added = False
-                for o in other_options:
-                    if o in transcript:
-                        r.append(transcript.index(o) if return_idx else o)
-                        added = True
-                        break
-                if added:
-                    continue
-                else:
-                    r.append(None)
-
-        if return_idx:
-            rest = len(reference_kw) - len(r)
-            r.extend([None for _ in range(rest)])
-        return r
-
-    @staticmethod
-    def get_kw_idx_through_time_alignments(reference_alignments: list[dict],
-                                           transcript_alignments: list[dict],
-                                           apply_offset: bool,
-                                           ) -> list[int|None]:
-
-        offset = reference_alignments[0]["start"] if apply_offset else 0
-        assert len(reference_alignments) == 6
-
-        kw_word_idx_list: list[int|None] = []
-        for i in grid_kw_indexes:
-            window_start = reference_alignments[i]["start"]
-            window_end = reference_alignments[i]["end"]
-
-            durations = []
-
-            for word in transcript_alignments:
-                s, e = float(word["start"])+offset, float(word["end"])+offset
-                duration_in_window = max(0, min(window_end, e) - max(window_start, s))
-                durations.append(duration_in_window)
-
-            longest_word_in_window_idx = durations.index(max(durations)) if len(durations) > 0 else None
-            kw_word_idx_list.append(longest_word_in_window_idx)
-        assert len(kw_word_idx_list) == 3
-
-        return kw_word_idx_list
-
-
-class DataGetter:
-    needs_timestamp_offset: bool
-
-    @abstractmethod
-    def avr_logprob(self) -> float:
-        pass
-    @abstractmethod
-    def token_sequence(self) -> list[str]:
-        pass
-
-    @abstractmethod
-    def word_timestamps(self) -> list:
-        pass
-
-    @abstractmethod
-    def get_idx_of_regular_tokens(self, tokens: list[str]) -> list[bool]:
-        pass
-
-    @abstractmethod
-    def get_words(self, tokens, transcript_alignments: list[dict]) -> list[str]:
-        pass
-
-    @abstractmethod
-    def get_word_token_idx(self, tokens: list[str], transcript_alignments: list[dict]) -> list[list[int]]:
-        pass
-
-class DataGetterWhisper(DataGetter):
-    needs_timestamp_offset = True
-
-    def avr_logprob(self, json_file: dict):
-        return np.mean([float(segment["avg_logprob"]) for segment in json_file["prediction_result"]["segments"]])
-
-    def token_sequence(self, json_file: dict) -> list[str]:
-        return json_file["prediction_result"]["decoded_tokens_with_timestamps"]
-
-    def word_timestamps(self, json_file: dict) -> list:
-        words = []
-        for s in json_file["prediction_result"]["segments"]:
-            words.extend(s["words"])
-        for w in words:
-            w.pop("probability")  # dont need that currently
-        #words[0]: {'word': ' Set', 'start': 0.0, 'end': 0.26, 'tokens': [8928]}
-        return words
-
-    def get_idx_of_regular_tokens(self, tokens: list[str]) -> list[bool]:
-        return ["<|" not in t and "|>" not in t for t in tokens]
-
-    def get_words(self, tokens, transcript_alignments: list[dict]) -> list[str]:
-        return tokens
-
-    def get_word_token_idx(self, tokens: list[str], transcript_alignments: list[dict]) -> list[list[int]]:
-        return [[i] for i in range(len(tokens))]
-
-class DataGetterParakeet(DataGetter):
-    needs_timestamp_offset = False
-
-    def avr_logprob(self, json_file: dict):
-        return json_file["prediction_result"]["score"]
-
-    def token_sequence(self, json_file: dict) -> list[str]:
-        return json_file["prediction_result"]["y_sequence_text"]
-
-    def word_timestamps(self, json_file: dict) -> list:
-        words = json_file["prediction_result"]["timestamp"]["word"]
-        return words
-
-    def get_idx_of_regular_tokens(self, tokens: list[str]) -> list[bool]:
-        return [t!="BLANK" for t in tokens]
-
-    def get_words(self, tokens, transcript_alignments: list[dict]) -> list[str]:
-        return [o["word"] for o in transcript_alignments]
-
-    def get_word_token_idx(self, tokens: list[str], transcript_alignments: list[dict]) -> list[list[int]]:
-        tokens_list: list[list[int]] = []
-        i = 0
-        for word in transcript_alignments:
-
-            tokens = len(word["tokens"])
-            tokens_list.append(list(range(0+i,tokens+i)))
-            i+=tokens
-
-        return tokens_list
-
 avesc2_enhanced = "avsec2_enhanced"
-
-class MetricWrapper:
-    @classmethod
-    def calculate_dispersion_grid(cls, rows_single_audio: pd.DataFrame):
-        rows_single_audio["avg_logprob"] = np.exp(rows_single_audio["avg_logprob"])
-        dispersion_values: list[float] = []
-
-        for kw_label in grid_kw_labels:
-            possible_keywords: list[str] = grid_kw_vocab[kw_label]
-
-            # take the original transcription without alignment and all other of the keyword position
-            rows_single_keyword_position = rows_single_audio[
-                rows_single_audio["forced_alignment_options"].apply(
-                    lambda x: consider_old_value(x)["focus"]["token_or_id"].strip() in possible_keywords if isinstance(x, dict) else True
-                )]
-
-            if len(rows_single_keyword_position) == 1:
-                #if only the original transcript can be found for this keyword, because there wasnt a keyword found during forced alignment
-                dispersion_values.append(torch.nan)
-                continue
-
-            assert len(rows_single_keyword_position) == len(possible_keywords) or len(
-                rows_single_keyword_position) == len(possible_keywords) + 1
-
-            # filter out original transcript
-            if len(rows_single_keyword_position) == len(possible_keywords) + 1:
-                rows_single_keyword_position = rows_single_keyword_position[
-                rows_single_keyword_position["forced_alignment_options"].apply(
-                    lambda x: True if isinstance(x, dict) else False
-                )]
-
-            assert len(rows_single_keyword_position) == len(possible_keywords)
-
-            probs: list[float] = sorted(rows_single_keyword_position["avg_logprob"],
-                                        reverse=True)  # exp applied earlier
-
-            dispersion_values.append(cls.dispersion(probs))
-
-        return dispersion_values
-
-    @classmethod
-    def calculate_dispersion_avsec(cls, rows_single_audio: pd.DataFrame):
-        if len(rows_single_audio) == 1:
-            # empty transcript
-            return torch.nan
-
-        rows_single_audio["avg_logprob"] = np.exp(rows_single_audio["avg_logprob"])
-        dispersion_value: float
-
-        possible_keywords: set[str] = set([rows_single_audio.iloc[0]["target_word"], *(rows_single_audio.iloc[0]["alternatives"][:-1])])
-
-        assert len(rows_single_audio) == len(possible_keywords) or len(rows_single_audio) == (len(possible_keywords) + 1)
-
-
-        # filter out transcript not fitting into the forced alignment scheme
-        if len(rows_single_audio) == len(possible_keywords) + 1:
-            rows_single_audio = rows_single_audio[
-                rows_single_audio["forced_alignment_options"].apply(
-                    lambda x: True if isinstance(x, dict) else False
-                )]
-
-        assert len(rows_single_audio) == len(possible_keywords)
-
-        probs: list[float] = sorted(rows_single_audio["avg_logprob"],
-                                    reverse=True)  # exp applied earlier
-
-        dispersion_value: float = cls.dispersion(probs)
-
-        return dispersion_value
-
-    @staticmethod
-    def dispersion(probs: list[float]) -> float:
-        """
-        Args:
-            probs: list[float], descendingly ordered list of probabilities for a specific keyword position
-
-        Returns:
-            the dispersion for that keyword position
-
-
-        from:
-        Karbasi M, Zeiler S, Kolossa D. Microscopic and Blind Prediction of Speech Intelligibility: Theory and Practice.
-        IEEE/ACM Trans Audio Speech Lang Process. 2022;30:2141-2155.
-        doi: 10.1109/taslp.2022.3184888. Epub 2022 Jun 30. PMID: 37007458; PMCID: PMC10065470.
-        """
-        # probs = probs[:4]
-        for i in range(len(probs)):
-            if probs[i] == 0:
-                probs[i] = 0.0000000000000000001
-        N = 4
-        sums = 0
-        for k in range(N):
-            for l in range(k + 1, N):
-                if probs[k] == 0 or probs[l] == 0:
-                    pass
-                sums += np.log(probs[k] / probs[l])
-        return (2 / (N * (N - 1))) * sums
-
-    @staticmethod
-    def calculate_mtd(t: torch.Tensor):
-        # assumes t has its features in the horizontal
-        # assumes delte_t = 1
-        assert t.shape[0] < 1000
-        return torch.linalg.vector_norm(t[:-1] - t[1:], dim=-1).mean().item()
-
-    @classmethod
-    def calculate_mtd_with_stride(cls, decoded_tokens_with_blanks, posteriors, delta_t=1, skip_blanks = True):
-        assert len(decoded_tokens_with_blanks) == posteriors.shape[0]
-        c = delta_t
-        indexes = []
-        for i, t in enumerate(decoded_tokens_with_blanks):
-            if c >= delta_t and (t != "BLANK" if skip_blanks else True):
-                c = 1
-                indexes.append(i)
-            else:
-                c += 1
-        posteriors_with_stride = posteriors[torch.tensor(indexes)]
-
-        return cls.calculate_mtd(posteriors_with_stride)
-
-
-
-    @staticmethod
-    def calculate_tad(reference_alignments: list[dict],
-                      transcript_alignments: list[dict],
-                      machine_transcript_kw_idx: list[int | None],
-                      add_offset: bool,) -> list[float]:
-        """
-        Calculate the TAD (time alignment difference as in: Karbasi, Mahdie; Kolossa, Dorothea (2017): ASR-based
-        Measures for Microscopic Speech Intelligibility Prediction).
-        Note 2) the formula of TAD contains a divisor, the "word length in frames". It is not absolutely clear from the paper,
-        if it's referring to the reference or the transcript.
-        Returns:
-            list[float|np.nan]: TAD per keyword
-        """
-        assert len(reference_alignments) == 6
-
-        offset = reference_alignments[0]["start"] if add_offset else 0
-
-        tad_per_kw: list[float | np.nan] = []
-
-        for ref_kw_idx, trans_idx in zip(grid_kw_indexes, machine_transcript_kw_idx):
-            if trans_idx is None:
-                tad_per_kw.append(np.nan)
-                continue
-            ref_start = reference_alignments[ref_kw_idx]["start"]  # all in s
-            ref_end = reference_alignments[ref_kw_idx]["end"]
-            trans_start = (transcript_alignments[trans_idx]["start"] + offset)
-            trans_end = (transcript_alignments[trans_idx]["end"] + offset)
-
-            length_of_transcript_in_tokens = len(transcript_alignments[trans_idx]["tokens"])
-            # original formula states frame length, but that's an DNN/HMM based model. Should mostly be 1 with grid/bc
-
-            tad = (abs(trans_start - ref_start) + abs(trans_end - ref_end))/length_of_transcript_in_tokens
-            tad_per_kw.append(tad)
-
-        return tad_per_kw
-
-    @staticmethod
-    def laptev_ginsbrug_confidence(posteriors: torch.Tensor, alpha: float):
-        result = [LaptevGinsburgConfidence.exponentially_normalized_entropy_based_confidence(p, alpha=alpha) for p in posteriors]
-        result = torch.hstack(result)
-        return result
-
-class LaptevGinsburgConfidence:
-
-    @classmethod
-    def exponentially_normalized_entropy_based_confidence(cls, p: torch.Tensor, alpha: float) -> torch.Tensor:
-        l = len(p)
-        tmp = torch.full((l,), 1 / l)
-        max_possible_value = cls.tsallis_entropy(tmp, alpha)
-
-        entropy = cls.tsallis_entropy(p, alpha=alpha)
-
-        dividend = torch.exp(-entropy) - torch.exp(-max_possible_value)
-        divisor = 1 - torch.exp(-max_possible_value)
-        result = dividend / divisor
-        try:
-            assert result>=0
-        except AssertionError:
-            assert torch.allclose(torch.Tensor([torch.exp(-entropy)]), torch.tensor([torch.exp(-max_possible_value)]))
-        return result
-
-
-    @staticmethod
-    def tsallis_entropy(p: torch.Tensor, alpha: float) -> torch.Tensor:
-        assert len(p.shape) == 1
-        k = 1 #scale parameter
-        result = (k/(alpha-1)) * (1 - p.pow(alpha).sum())
-        try:
-            assert result >= 0
-        except AssertionError:
-            assert torch.isclose((1 - p.pow(alpha).sum()).long(), torch.tensor([0]).long().to(p.device))
-        return result
 
 
 def get_data(
@@ -1651,7 +1151,7 @@ def get_data(
                     raise ValueError(f"Unknown aggregation {aggr}")
         return result_array
 
-    def eval_df():
+    def eval_df_grid():
 
         # for logprobs
         macroscopic_entropy = []
@@ -1695,15 +1195,17 @@ def get_data(
                 machine_transcript_kw_est_idx.append([None, None, None])
                 machine_transcript_kw_est.append([None, None, None])
                 entropy_kw_est.append([torch.nan, torch.nan, torch.nan])
-                normalized_decoded_tokens_without_timestamps_list.append([None, None, None])
+                normalized_decoded_tokens_without_timestamps_list.append(None)
                 mean_temporal_distance.append(torch.nan)
                 mtd_different_delta_t.append(None)
                 laptev.append(torch.nan)
-                laptev_kw_est.append([None, None, None])
-                laptev_kw_from_time_align.append([None, None, None])
+                laptev_kw_est.append([torch.nan, torch.nan, torch.nan])
 
                 machine_transcript_kw_fixed.append([None, None, None])
                 machine_transcript_kw_fixed_idx.append([None, None, None])
+
+                time_alignment_difference_fixed.append([torch.nan, torch.nan, torch.nan])
+
 
                 entropy_kw_fixed.append([torch.nan, torch.nan, torch.nan])
 
@@ -1717,6 +1219,7 @@ def get_data(
                     time_alignment_difference.append([torch.nan, torch.nan, torch.nan])
 
                 if word_timestamps and extract_logprobs:
+                    laptev_kw_from_time_align.append([torch.nan, torch.nan, torch.nan])
                     entropy_kw_from_time_align.append([torch.nan, torch.nan, torch.nan])
                 continue
 
@@ -1779,8 +1282,8 @@ def get_data(
                 assert len(laptev_per_token) == num_tokens
                 laptev.append(float(laptev_per_token.min()))
 
-                laptev_per_token_alpha: dict = {a:MetricWrapper.laptev_ginsbrug_confidence(posteriors_no_nan, alpha=a) for a in
-                                          alpha_values}
+                laptev_per_token_alpha: dict = {a: MetricWrapper.laptev_ginsbrug_confidence(posteriors_no_nan, alpha=a) for a in
+                                                alpha_values}
                 laptev_alpha.append({k: {"min": v.min(), "mean": v.mean()} for k,v in laptev_per_token_alpha.items()})
 
                 del posteriors, posteriors_no_nan
@@ -1800,7 +1303,7 @@ def get_data(
                 normalized_decoded_tokens_without_timestamps_list.append(words)
 
                 ####fixed kw idx
-                fixed_transcript_kw_idx: list[int|None] = KeywordGetter.get_kw_by_index(row["reference"].split(),words, return_idx=True)
+                fixed_transcript_kw_idx: list[int|None] = KeywordGetter.get_kw_by_index(row["reference"].split(), words, return_idx=True)
                 fixed_transcript_kw: list[str|None] = KeywordGetter.get_kw_by_index(row["reference"].split(), words, return_idx=False)
                 machine_transcript_kw_fixed_idx.append(fixed_transcript_kw_idx)
                 machine_transcript_kw_fixed.append(fixed_transcript_kw)
@@ -2130,7 +1633,7 @@ def get_data(
         return df
 
     if dataset_type in ["grid", "grid_bc"]:
-        df = eval_df()
+        df = eval_df_grid()
     else:
         df = eval_df_avsec()
     df.to_pickle(file_name_df)
@@ -2178,212 +1681,6 @@ def get_grouped_forced_align_df(df_forced_alignment_run: pd.DataFrame, output_pa
     grouped_df.to_pickle(output_path/file_name_grouped_df)
     return grouped_df
 
-def consider_old_value(forced_alignment_options: dict) -> dict:
-    # todo rather read the original data accordingly
-
-    # old format:
-    # forced_alignment_options = {'position': 1, 'token_id_or_word': ' green'}
-
-    # new format:
-    # focus = {"position": kw_pos, "token_or_id": kw_token}
-    # forced_alignment_options = {
-    #     "stop_after_alignment": True,
-    #     "focus": focus,
-    #     "alignments": default_alignment.copy(),
-    # }
-    if forced_alignment_options is None:
-        return forced_alignment_options
-    if "position" in forced_alignment_options.keys():
-        # old to new (only for keyword_only)
-        forced_alignment_options = {
-            "stop_after_alignment": False,
-            "focus": {'position': forced_alignment_options["position"],
-                      'token_or_id': forced_alignment_options["token_id_or_word"]},
-            "alignments": {forced_alignment_options["position"]: forced_alignment_options["token_id_or_word"]}
-        }
-    return forced_alignment_options
-
-def get_results_dir(output_path: Path) -> Path:
-    path_list = list(output_path.parts)
-    idx = path_list.index("inferences")
-    path_list[idx] = "results"
-    return Path("/".join(path_list))
-
-def get_inference_type(config: InferenceConfig) -> Literal["forced_alignment", "multiple_runs", "normal"]:
-    if config.forced_alignment:
-        return "forced_alignment"
-    if config.runs_per_sample !=1:
-        return "multiple_runs"
-    else:
-        return "normal"
-
-class ResultManager:
-
-    @staticmethod
-    def save_results(
-            results: list[list[dict]],
-            inference_types: list[Literal["forced_alignment",
-            "multiple_runs", "normal"]], name: list[str],
-            obj_class: object
-    ):
-        is_corr = issubclass(obj_class, CorrelationManager)
-        workbook = xlsxwriter.Workbook('correlation_results.xlsx' if is_corr else "prediction_results.xlsx")
-        worksheet = workbook.add_worksheet()
-        worksheet.set_column(0, 12, 20)
-        voc = ["full vocab", "restricted vocab"]
-
-        row_global = 0
-
-        for res, t, n in zip(results, inference_types, name):
-            start = row_global
-            worksheet.write(start, 1, f"{n} ({t})")
-            first_iter = True
-            for i, r in enumerate(res):
-                row = start
-                row += 2
-                offset = i * 4
-                worksheet.write(row, 2 + offset, voc[i])
-                row += 1
-                micro = [(k, v) for k, v in r.items() if "kw" in k]
-                macro = [(k, v) for k, v in r.items() if "kw" not in k]
-
-                def tmp(o:dict)->str:
-                    return f"{round(o["value"], 2)}|{round(o["p-value"], 2)}|{round(o["n"]*100,1)}%"
-                if is_corr:
-                    macro = [(o,tmp(v)) for o,v in macro]
-                    micro = [(o, [tmp(t) for t in v]) for o,v in micro]
-
-
-                if first_iter: worksheet.write(row, 0, "metric")
-                row += 1
-
-                worksheet.write(row, 2 + offset,"Spearman Correlation Coefficient" if is_corr else "error (macroscopic)")
-                row += 1
-
-                for k, v in macro:
-                    if first_iter:
-                        worksheet.write(row, 0, str(k))
-                    worksheet.write(row, 2 + offset, str(v))
-                    row += 1
-
-                row += 2
-                if first_iter: worksheet.write(row, 0, "metric")
-                worksheet.write(row, 2 + offset,
-                                "Spearman Correlation Coefficient" if is_corr else "accuracy (microscopic)")
-                row += 1
-                worksheet.write(row, 1 + offset, "color")
-                worksheet.write(row, 2 + offset, "letter")
-                worksheet.write(row, 3 + offset, "digit")
-                row += 1
-
-                for k, v in micro:
-                    if first_iter: worksheet.write(row, 0, str(k))
-                    worksheet.write(row, 1 + offset, str(v[0]))
-                    worksheet.write(row, 2 + offset, str(v[1]))
-                    worksheet.write(row, 3 + offset, str(v[2]))
-                    row += 1
-
-                first_iter = False
-            row += 3
-            row_global = row
-        workbook.close()
-
-class PredictionManager(ResultManager):
-
-    @staticmethod
-    def get_prediction_results(result_dir: Path, inference_type: Literal["forced_alignment", "multiple_runs", "normal"]):
-        prediction_results = []
-        for restrict_vocab in [False, True]:
-            vocab_dir = "results_restrict_vocab" if restrict_vocab else "results_full_vocab"
-            p = result_dir / vocab_dir
-
-            match inference_type:
-                case "forced_alignment":
-                    p = p /"plots/dispersion/predictors/cross_validation.json"
-                case "multiple_runs":
-                    p = p / "plots/multiple_runs/predictors/cross_validation.json"
-                case "normal":
-                    p = p / "plots/predictors/cross_validation.json"
-            if not p.exists():
-                continue
-
-            with open(p, "r", encoding="utf-8") as file:
-                data = json.load(file)
-            foo = {}
-            for metric in data:
-                is_micro = metric["micro/macro"] == "microscopic"
-                score = "adjusted score" if is_micro else "mean score of valid rows"
-                foo[tuple(metric["used metrics"])] = [round(m[score], 2) for m in metric["results"]]
-            prediction_results.append(foo)
-
-        return prediction_results
-
-
-    @classmethod
-    def compare_predictors(cls, configs: list[InferenceConfig]):
-        result_dirs = [c.output_path for c in configs]
-        inference_types: list[Literal["forced_alignment", "multiple_runs", "normal"]] = [get_inference_type(c) for c
-                                                                                         in configs]
-        a = []
-
-        for p, t in zip(result_dirs, inference_types):
-            a.append(cls.get_prediction_results(get_results_dir(p), t))
-        cls.save_results(a, inference_types, [p.parts[-1] for p in result_dirs], cls)
-
-class CorrelationManager(ResultManager):
-
-    @staticmethod
-    def get_correlation_results(result_dir: Path, inference_type: Literal["forced_alignment", "multiple_runs", "normal"]):
-        correlation = []
-        for restrict_vocab in [False, True]:
-            vocab_dir = "results_restrict_vocab" if restrict_vocab else "results_full_vocab"
-            p = result_dir / vocab_dir
-
-            match inference_type:
-                case "forced_alignment":
-                    p = p /"plots/dispersion/correlation_summary.json"
-                case "multiple_runs":
-                    p = p / "plots/multiple_runs/correlation_summary.json"
-                case "normal":
-                    p = p / "correlation_summary.json"
-            if not p.exists():
-                continue
-
-            with open(p, "r", encoding="utf-8") as file:
-                data = json.load(file)
-            correlation.append(data)
-
-        return correlation
-
-    @classmethod
-    def compare_correlations(cls, configs: list[InferenceConfig]):
-        result_dirs = [c.output_path for c in configs]
-        inference_types: list[Literal["forced_alignment", "multiple_runs", "normal"]] = [get_inference_type(c) for c in
-                                                                                         configs]
-        a = []
-
-        for p, t in zip(result_dirs, inference_types):
-            a.append(cls.get_correlation_results(get_results_dir(p), t))
-        cls.save_results(a, inference_types, [p.parts[-1] for p in result_dirs], cls)
-
-    @classmethod
-    def calculate_and_save_correlations(cls, df: pd.DataFrame, metrics: list[str], save_dir: Path):
-        correlations = {}
-        for m in metrics:
-            if isinstance(df[m].iloc[0], list) or isinstance(df[m].iloc[0], torch.Tensor):
-                a = []
-                for kw_idx in [0, 1, 2]:
-                    a.append(corr_or_mut(df=df, col_name=m, kw_idx=kw_idx, wer_col_or_kw_col='human_transcript_kw',
-                                         special_metric="spearman_correlation"))
-                correlations.update({m: a})
-            elif isinstance(df[m].iloc[0], float):
-                correlations.update({m: corr_or_mut(df=df, col_name=m, kw_idx=None, wer_col_or_kw_col='wer_human_kw',
-                                                    special_metric="spearman_correlation")})
-            else:
-                raise ValueError(type(df[m].iloc[0]))
-
-        with open(save_dir / "correlation_summary.json", 'w') as f:
-            json.dump(correlations, f, indent=4)
 
 def avsec_wers_human_kw(target_word: str, human_transcript: str, alternatives: list[str]):
     if human_transcript not in alternatives:

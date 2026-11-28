@@ -8,8 +8,9 @@ load_dotenv() # needs to be before 'import torch' to control what gpu to use (si
 import torch
 import logging
 logger = logging.getLogger(__name__)
-from utils.evaluate_utils import (get_data, evaluate_individual_run, evaluate_forced_alignment_run,
-    get_results_dir, evaluate_individual_avsec_run, has_even_snrs)
+from utils.evaluate_utils import (get_data, evaluate_individual_run_grid, evaluate_forced_alignment_run,
+                                  evaluate_individual_avsec_run, has_even_snrs)
+from utils.ResultManager import get_results_dir
 from logistic_regression import build_predictors
 from utils.cuda_utils import select_device
 import shutil
@@ -83,7 +84,7 @@ def evaluate_run(path: Path, device: torch.device | None = None):
             evaluate_forced_alignment_run(config=config, df_forced_alignment_run=df, restrict_vocab=restrict_vocab, output_path=config.output_path)
         else:
             if config.data.test_split.dataset_type in ["grid", "grid_bc"]:
-                evaluate_individual_run(config=config, df_single_run=df, restrict_vocab=restrict_vocab)
+                evaluate_individual_run_grid(config=config, df_single_run=df, restrict_vocab=restrict_vocab)
                 build_predictors(df=df, metrics_list=rows_prediction_normal, output_path=get_results_dir(config.output_path) / vocab_dir / "plots")
             else:
                 evaluate_individual_avsec_run(config=config, df_single_run=df, restrict_vocab=restrict_vocab)

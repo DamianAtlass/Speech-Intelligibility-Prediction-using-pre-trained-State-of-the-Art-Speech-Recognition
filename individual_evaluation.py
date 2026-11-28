@@ -2,7 +2,7 @@ from pathlib import Path
 
 from utils.Evaluator import Evaluator
 from utils.new_config_dataclass import load_config
-from utils.evaluate_utils import PredictionManager, CorrelationManager
+from utils.ResultManager import PredictionManager, CorrelationManager
 from utils.plotting_utils import plot_x_to_snr
 
 

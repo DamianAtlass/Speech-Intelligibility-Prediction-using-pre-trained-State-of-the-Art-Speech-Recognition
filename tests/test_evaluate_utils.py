@@ -1,5 +1,7 @@
-from utils.evaluate_utils import (remove_nan, find_ordered_indices, MetricWrapper, KeywordGetter, LaptevGinsburgConfidence,
-                                  get_results_dir, avsec_wers_human_kw, even_out_snrs, has_even_snrs)
+from utils.evaluate_utils import (remove_nan, avsec_wers_human_kw, even_out_snrs, has_even_snrs)
+from utils.ResultManager import get_results_dir
+from utils.MetricWrapper import MetricWrapper, LaptevGinsburgConfidence
+from utils.KeywordGetter import KeywordGetter, find_ordered_indices
 from dotenv import load_dotenv
 load_dotenv() # needs to be before 'import torch' to control what gpu to use (since some libs chose automatically)!
 import torch

@@ -3,7 +3,8 @@ import torch
 import sip_whisper
 from datasets import Dataset, DatasetDict
 
-from utils.evaluate_utils import KeywordGetter, ref_alignments_to_seconds_and_rm_non_words
+from utils.evaluate_utils import ref_alignments_to_seconds_and_rm_non_words
+from utils.KeywordGetter import KeywordGetter
 from utils.new_config_dataclass import InferenceConfig
 from utils.dataset_utils import has_even_snrs, even_out_snrs
 from utils.whisper_tokenizer import text_to_token
