@@ -53,13 +53,20 @@ class Evaluator:
                 df = pd.concat([df, df_run], ignore_index=True)
         return df
 
-    def plot_wer(self, kw_col="machine_transcript_kw", save_at=None):
+    def plot_wer(self,
+                 kw_col="machine_transcript_kw",
+                 save_at=None,
+                 shifting_attribute="name",
+                 ref_col="reference_kw",
+                 plot_machine_transcript=False):
         plot_wer_to_snr(
-            self.df[["human_transcript_kw", kw_col, "snr", "reference", "reference_kw", "name"]],
+            self.df[["human_transcript_kw", kw_col, "snr", "reference", "reference_kw", "machine_transcript", "wer_machine", shifting_attribute]],
             trans_col=kw_col,
-            ref_col="reference_kw",
-            shifting_attribute="name",
-            save_at=self.save_dir/save_at if save_at else None)
+            ref_col=ref_col,
+            shifting_attribute=shifting_attribute,
+            save_at=self.save_dir/save_at if save_at else None,
+            plot_machine_transcript=plot_machine_transcript,
+        )
 
     def plot_corr(self):
         boxplot_corr_per_listener(
@@ -122,8 +129,8 @@ class Evaluator:
     def plot_corr_per_snr(self, col_name, save_at=None):
         plot_corr_per_snr(self.df, col_name=col_name, shifting_attribute="name", save_at=self.save_dir/save_at if save_at else None)
 
-    def barplot_x_to_snr(self, col_name: str, save_at=None, plot_human_wer=False):
-        df = self.df[[col_name, "snr", "name", "wer_human_kw"]]
+    def barplot_x_to_snr(self, col_name: str, save_at=None, plot_human_wer=False, shifting_attribute="name"):
+        df = self.df[[col_name, "snr", shifting_attribute, "wer_human_kw"]]
         if plot_human_wer:
             assert col_name == "wer_machine"
 
@@ -138,18 +145,27 @@ class Evaluator:
         barplot_x_to_snr(
             df=df,
             col_name=col_name,
-            shifting_attribute="name",
+            shifting_attribute=shifting_attribute,
             save_at=self.save_dir/save_at if save_at else None,
             y_axis_label= "WER" if plot_human_wer else None,
         )
 
-    def plot_microscopic_x_to_snr(self, col_name, save_at=None, s=5):
+    def plot_microscopic_x_to_snr(self,
+                                  col_name,
+                                  save_at=None,
+                                  s=5,
+                                  shifting_attribute="name",
+                                  y_label=None,
+                                  legend_text_size=None
+                                  ):
         plot_microscopic_x_to_snr(
             self.df,
             col_name=col_name,
-            shifting_attribute="name",
+            shifting_attribute=shifting_attribute,
             save_at=self.save_dir/save_at if save_at else None,
-            s=s
+            s=s,
+            y_axis_label=y_label,
+            legend_text_size=legend_text_size,
         )
 
 indi_eval_folder = Path.cwd() / "individual_evaluations"

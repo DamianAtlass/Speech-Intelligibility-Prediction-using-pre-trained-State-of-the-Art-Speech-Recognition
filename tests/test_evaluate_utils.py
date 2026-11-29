@@ -258,3 +258,39 @@ def test_even_out_snrs_complex(dictionary: dict, expected_snrs: list, l: int):
 def test_has_even_snrs(dictionary: dict, expected_result: bool):
     df = pd.DataFrame(dictionary)
     assert has_even_snrs(df) == expected_result
+
+
+from utils.utils import wer_per_kw_mean
+
+@pytest.mark.parametrize(("references_kw", "transcript_kw", "result"), [
+    ([["one", "two", "three"]], [["one", "two", "three"]], [0,0,0]),
+    ([["one", "two", "three"]], [["one", "two", "XXX"]], [0, 0, 1]),
+    ([["one", "two", "three"]], [["XXX", "XXX", "XXX"]], [1, 1, 1]),
+
+    ([["one", "two", "three"],
+      ["one", "two", "three"]],
+     [["one", "two", "three"],
+      ["one", "two", "six"]], [0, 0, .5]),
+])
+def test_wer_per_kw_mean(references_kw, transcript_kw, result):
+    r: list[float] = wer_per_kw_mean(references_kw, transcript_kw, avr_over_all_kw=False)
+
+    assert r == result
+
+def test_wer_per_kw_average_over_keywords_mean():
+    r:float = wer_per_kw_mean([["one", "two", "three"]], [["one", "two", "XXX"]], avr_over_all_kw=True)
+    assert round(r,2) == 0.33
+
+
+from utils.utils import wer_per_kw
+import numpy as np
+@pytest.mark.parametrize(("references_kw", "transcript_kw", "result"), [
+    ([["one", "two", "three"],
+      ["one", "two", "three"]],
+     [["one", "two", "three"],
+      ["one", "two", "six"]], [[0,0], [0,0], [0,1]]),
+])
+def test_wer_per_kw(references_kw, transcript_kw, result):
+    r: np.ndarray = wer_per_kw(references_kw, transcript_kw)
+
+    assert np.all(r == np.array(result))

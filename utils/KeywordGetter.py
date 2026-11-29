@@ -181,7 +181,7 @@ class KeywordGetter:
                                            apply_offset: bool,
                                            ) -> list[int|None]:
 
-        offset = reference_alignments[0]["start"] if apply_offset else 0
+        offset = reference_alignments[0]["start"]# if apply_offset else 0
         assert len(reference_alignments) == 6
 
         kw_word_idx_list: list[int|None] = []

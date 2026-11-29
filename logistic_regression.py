@@ -73,6 +73,7 @@ def train_and_evaluate_predictors(
             ["entropy_kw_est"],
             ["entropy_kw_from_time_align"],
             ["tad_kw"],
+            ["tad_kw_kw_fixed"],
             ["entropy_kw_from_time_align", "tad_kw"],
         ]
 

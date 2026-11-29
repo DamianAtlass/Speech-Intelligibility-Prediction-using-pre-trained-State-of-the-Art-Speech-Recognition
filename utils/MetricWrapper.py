@@ -141,7 +141,7 @@ class MetricWrapper:
         """
         assert len(reference_alignments) == 6
 
-        offset = reference_alignments[0]["start"] if add_offset else 0
+        offset = reference_alignments[0]["start"]# if add_offset else 0
 
         tad_per_kw: list[float | np.nan] = []
 
