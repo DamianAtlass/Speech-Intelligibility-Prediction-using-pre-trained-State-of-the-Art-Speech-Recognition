@@ -5,6 +5,7 @@ import pandas as pd
 import seaborn as sns
 import torch
 from matplotlib import pyplot as plt
+from matplotlib.lines import lineStyles
 from scipy import stats as stats
 from tqdm import tqdm
 from typing import Literal, cast
@@ -15,7 +16,7 @@ from scipy import stats
 from utils.variables import *
 from utils.wer_needleman_wunsch import wer_needleman_wunsch
 from utils.correlation_metrics import corr_or_mut
-
+from utils.utils import wer_per_kw, wer_per_kw_mean
 kw_colors = ["green", "blue", "red"]
 kw_colors_short = ["g", "b", "r"]
 
@@ -53,7 +54,8 @@ labels_dict_long = {
     "entropy_kw_fixed": "entropy",
     "laptev_kw_fixed": "Laptev-Ginsburg-Confidence",
     "tad_kw_fixed": "TAD",
-
+    "target": "TODO",
+    "target_kw": "TODO_kw",
 }
 
 labels_dict_short = {
@@ -83,6 +85,8 @@ labels_dict_short = {
     "entropy_kw_fixed": "entropy",
     "laptev_kw_fixed": "Laptev-Ginsburg-Confidence",
     "tad_kw_fixed": "TAD",
+    "target": "TODO",
+    "target_kw": "TODO_kw",
 
 }
 def get_label(s: str, l: Literal["long", "short"] = "long") -> str:
@@ -181,7 +185,7 @@ def plot_regr_line_for_pearson_corr(df: pd.DataFrame,
     plt.grid(True)
     plt.legend()
     if output_path:
-        plt.savefig(output_path/f'{title.replace("\n", "")}.png')
+        plt.savefig(output_path/f'{title.replace("\n", "")}.png', bbox_inches="tight")
     plt.close()
 
     return regr.rvalue, regr.pvalue, normality_x.pvalue, normality_y.pvalue
@@ -220,7 +224,7 @@ def plot_regr_line_for_spearman_corr(df: pd.DataFrame,
     plt.legend()
 
     if output_path:
-        plt.savefig(output_path/f'{title.replace("\n", "")}.png')
+        plt.savefig(output_path/f'{title.replace("\n", "")}.png', bbox_inches="tight")
 
     plt.close()
     return regr.rvalue, regr.pvalue
@@ -269,7 +273,7 @@ def plot_metrics(data: list[pd.Series],
     ax.legend([tmp["means"][0], tmp["medians"][0]], ["Means", "Medians"], loc="upper right")
 
     if output_path:
-        plt.savefig(output_path/f'{plot_title.replace("\n", "")}.png')
+        plt.savefig(output_path/f'{plot_title.replace("\n", "")}.png', bbox_inches="tight")
     plt.close()
 
 def plot_wer_to_snr(
@@ -280,7 +284,8 @@ def plot_wer_to_snr(
         shifting_attribute_label = None,
         output_path: Path = None,
         save_at: Path = None,
-        avsec_col: bool|None=None):
+        avsec_col: bool|None=None,
+        plot_machine_transcript = False,):
     """
     Plot the WER for each SNR and add the human WER values for comparison.
     """
@@ -305,6 +310,24 @@ def plot_wer_to_snr(
         human_values.append(wer_snr)
     human_values = torch.Tensor(human_values) * 100
     del df_human_data
+
+    wer_machine_extra = []
+    if plot_machine_transcript:
+        assert "machine_transcript" in df.columns
+        tmp = df[df[shifting_attribute] == one_run_attribute]
+
+        for snr in np.sort(tmp["snr"].unique()):
+            df_snr = tmp[tmp["snr"] == snr]
+            if not avsec_col:
+                wer_snr = wer_needleman_wunsch(references=df_snr["reference"].values,
+                                               transcripts=df_snr["machine_transcript"].values)
+            else:
+                wer_snr = df_snr["wer_human_kw"].mean()
+            wer_machine_extra.append(wer_snr)
+        wer_machine_extra = torch.Tensor(wer_machine_extra) * 100
+        del tmp
+
+
     x_labels = get_x_labels(df["snr"].unique())
     #plot machine values
     machine_values: list = []
@@ -314,15 +337,18 @@ def plot_wer_to_snr(
         for snr in np.sort(df_attr["snr"].unique()):
             df_snr = df_attr[df_attr["snr"] == snr]
 
-            def get_values(col):
+            def get_values(col) -> list[str]:
                 values = df_snr[col].values
                 return join_kw_list(values) if "kw" in col else values
 
             if not avsec_col:
-                references = get_values(ref_col)
-                transcripts = get_values(trans_col)
-                wer_snr = wer_needleman_wunsch(references=references,
-                                               transcripts=transcripts)
+                references = df_snr[ref_col].values
+                transcripts = df_snr[trans_col].values
+                if isinstance(references[0], str):
+                    wer_snr = wer_needleman_wunsch(references=references,
+                                                   transcripts=transcripts)
+                else:
+                    wer_snr: float = cast(float, wer_per_kw_mean(references, transcripts, avr_over_all_kw=True))
             else:
                 wer_snr = df_snr[avsec_col].mean()
             mv_temp.append(wer_snr)
@@ -331,11 +357,15 @@ def plot_wer_to_snr(
 
     positions = range(len(x_labels))
     plt.figure(figsize=[12, 6])
+    plt.tight_layout()
+    line_styles = ["--", ":", "-."]
+    plt.plot(positions, human_values, marker="o", label="human", linestyle="-")
 
-    plt.plot(positions, human_values, marker="o", label="human")
+    if plot_machine_transcript:
+        plt.plot(positions, wer_machine_extra, marker="o", label="transcript | full sequence", linestyle="-")
 
-    for mv,l in zip(machine_values, list_shifting_attribute):
-        plt.plot(positions, mv, marker="x", label=l)
+    for i, (mv,l) in enumerate(zip(machine_values, list_shifting_attribute)):
+        plt.plot(positions, mv, marker="x", label=l, linestyle=line_styles[i])
 
     align_info_str = ", derived from time alignments" if "align" in trans_col else ""
     if trans_col=="machine_transcript_kw_est":
@@ -351,9 +381,9 @@ def plot_wer_to_snr(
     plt.legend()
 
     if output_path:
-        plt.savefig(output_path/f'{figure_title.replace("\n", "")}.png')
+        plt.savefig(output_path/f'{figure_title.replace("\n", "")}.png', bbox_inches="tight")
     elif save_at:
-        plt.savefig(save_at)
+        plt.savefig(save_at, bbox_inches="tight")
     else:
         plt.show()
 
@@ -404,9 +434,9 @@ def plot_x_to_snr(df: pd.DataFrame,
     plt.legend()
 
     if output_path:
-        plt.savefig(output_path/f'{figure_title.replace("\n", "")}.png')
+        plt.savefig(output_path/f'{figure_title.replace("\n", "")}.png', bbox_inches="tight")
     elif save_at:
-        plt.savefig(save_at)
+        plt.savefig(save_at, bbox_inches="tight")
     else:
         plt.show()
     plt.close()
@@ -420,7 +450,8 @@ def plot_microscopic_x_to_snr(df: pd.DataFrame,
                               shifting_attribute_label = None,
                               output_path: Path = None,
                               save_at = None,
-                              s = 5): # scale figure size
+                              s = 5,
+                              legend_text_size=None): # scale figure size
     """
     Regular plot for unspecific columns to (line)plot for each SNR.
     """
@@ -458,19 +489,19 @@ def plot_microscopic_x_to_snr(df: pd.DataFrame,
             plt.plot(positions, [o[kw] for o in v], marker="x", color=c, ls=lt, label=f"{l} | {grid_kw_labels[kw]}")
 
 
-    figure_title = f"Average {col_label or get_label(col_name)} of keywords {"(derived from time alignments)" if "from_time_align" in col_name else ""}"
+    figure_title = f"Average {y_axis_label or col_label or get_label(col_name)} of keywords {"(derived from time alignments)" if "from_time_align" in col_name else ""}"
     plt.suptitle(wrap_text(figure_title))
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
-    plt.ylabel(f"microscopic {col_label or get_label(col_name)}")
+    plt.ylabel(f"microscopic {y_axis_label or col_label or get_label(col_name)}")
     plt.ylim(0)
     plt.grid()
-    plt.legend()
+    plt.legend(fontsize=legend_text_size)
 
     if output_path:
-        plt.savefig(output_path/f'{figure_title}.png')
+        plt.savefig(output_path/f'{figure_title}.png', bbox_inches="tight")
     elif save_at:
-        plt.savefig(save_at)
+        plt.savefig(save_at, bbox_inches="tight")
     else:
         plt.show()
     plt.close()
@@ -518,9 +549,9 @@ def plot_corr_per_snr(df: pd.DataFrame,
     plt.legend(loc="upper right")
 
     if output_path:
-        plt.savefig(output_path / f'{figure_title.replace("\n", "")}.png')
+        plt.savefig(output_path / f'{figure_title.replace("\n", "")}.png', bbox_inches="tight")
     elif save_at:
-        plt.savefig(save_at)
+        plt.savefig(save_at, bbox_inches="tight")
     else:
         plt.show()
     plt.close()
@@ -661,7 +692,7 @@ def box_or_barplot_microscopic_x_to_snr(
     plt.ylim(0)
 
     if output_path:
-        plt.savefig(output_path/f'{figure_title}.png')
+        plt.savefig(output_path/f'{figure_title}.png', bbox_inches="tight")
     plt.close()
 
 def barplot_x_to_snr(
@@ -732,9 +763,9 @@ def barplot_x_to_snr(
 
 
     if output_path:
-        plt.savefig(output_path/f'{figure_title}.png')
+        plt.savefig(output_path/f'{figure_title}.png', bbox_inches="tight")
     elif save_at:
-        plt.savefig(save_at)
+        plt.savefig(save_at, bbox_inches="tight")
     else:
         plt.show()
     plt.close()
@@ -815,7 +846,7 @@ def boxplot_corr_per_listener(df: pd.DataFrame,
     plt.ylim(y_lim_button, y_lim_top)
 
     if output_path:
-        plt.savefig(output_path/f'{title.replace("\n", "")}.png')
+        plt.savefig(output_path/f'{title.replace("\n", "")}.png', bbox_inches="tight")
     plt.close()
 
 def plot_corr_for_laptev_alphas(df: pd.DataFrame,
@@ -866,7 +897,7 @@ def plot_corr_for_laptev_alphas(df: pd.DataFrame,
     ax.grid()
 
     if output_path:
-        plt.savefig(output_path/f'{title.replace("\n", "")}.png')
+        plt.savefig(output_path/f'{title.replace("\n", "")}.png', bbox_inches="tight")
     plt.close()
 
 def boxplot_microscopic_special_metric_per_keyword(
@@ -889,7 +920,6 @@ def boxplot_microscopic_special_metric_per_keyword(
 
     # the speech intelligibility is basically the wer between human transcripts and reference.
     # we want to measure a correlation between that, and the entropies. no need for  machine_trans_kw(_from_time_align) here!
-    # To check the calibration, we measure correlation between the wer of the machine (ref_kw vs machine_trans_kw).
 
     values_per_group_array = []
 
@@ -948,7 +978,7 @@ def boxplot_microscopic_special_metric_per_keyword(
     plt.ylim(0 if all_above_zero else -1, 1)
 
     if output_path:
-        plt.savefig(output_path/f'{title.replace("\n", "")}.png')
+        plt.savefig(output_path/f'{title.replace("\n", "")}.png', bbox_inches="tight")
     plt.close()
 
 def barplot_finetuning_progress(
@@ -1033,7 +1063,7 @@ def barplot_finetuning_progress(
     ax.grid(axis="y", alpha=0.3, zorder=0)
     #plt.tight_layout()
     if save_at:
-        plt.savefig(save_at)
+        plt.savefig(save_at, bbox_inches="tight")
     else:
         plt.show()
     plt.close()
@@ -1136,7 +1166,7 @@ def heatmap(
 
 
     if save_as:
-        plt.savefig(save_as)
+        plt.savefig(save_as, bbox_inches="tight")
     else:
         plt.show()
     plt.close()
@@ -1181,7 +1211,7 @@ def violin_plot_macro(df: pd.DataFrame, metric_column: str, save_as: str, ylim=N
     plt.grid(axis="x", alpha=0.3)
 
     if save_as:
-        plt.savefig(save_as)
+        plt.savefig(save_as, bbox_inches="tight")
     else:
         plt.show()
 
@@ -1227,7 +1257,7 @@ class PredictorPlots:
         plt.title(wrap_text(title, 65))
 
         if output_path:
-            plt.savefig(output_path / f'{title.replace("\n", "")}.png')
+            plt.savefig(output_path / f'{title.replace("\n", "")}.png', bbox_inches="tight")
         else:
             plt.show()
         plt.close()
@@ -1285,7 +1315,7 @@ class PredictorPlots:
         )
 
         if output_path:
-            plt.savefig(output_path / f'{title.replace("\n", "")}.png')
+            plt.savefig(output_path / f'{title.replace("\n", "")}.png', bbox_inches="tight")
         else:
             plt.show()
 
@@ -1322,7 +1352,94 @@ class AvsecPlotter:
 
         plt.tight_layout()
         if output_dir:
-            plt.savefig(output_dir / f'{metric_name}.png')
+            plt.savefig(output_dir / f'{metric_name}.png', bbox_inches="tight")
         else:
             plt.show()
         pass
+
+
+def plot_human_data_micro(
+        df: pd.DataFrame,
+        trans_col: list[str] = None,
+        trans_col_names: list[str] = None,
+        #shifting_attribute: str = "model_type",
+        output_path: Path = None,
+        save_at: Path = None,
+        avsec_col: bool|None=None,
+        s=6,
+        legend_text_size=None,
+):
+    # plot human values
+
+    x_labels = get_x_labels(df["snr"].unique())
+
+    positions = range(len(x_labels))
+    plt.figure(figsize=[2*s, s])
+
+    # plot human values
+
+    human_values = []
+    for snr in np.sort(df["snr"].unique()):
+        df_snr = df[df["snr"] == snr]
+        if not avsec_col:
+            wer_snr = wer_per_kw_mean(df_snr["reference_kw"].values, df_snr["human_transcript_kw"].values, avr_over_all_kw=False)
+
+        else:
+            wer_snr = df_snr["wer_human_kw"].mean()
+        human_values.append(wer_snr)
+    human_values = torch.Tensor(human_values) * 100
+
+
+    for i in range(3):
+        plt.plot(
+            positions,
+            human_values[:, i].numpy(),
+            color=kw_colors[i],
+            label=f"Human | {grid_kw_labels[i]}",
+            linewidth=2,
+            marker="o",
+            linestyle = "-",
+        )
+
+    trans_col = [] if trans_col is None else trans_col
+    trans_col_names = [] if trans_col_names is None else trans_col_names
+
+    line_styles = ["--", ":", "-."]
+    for col_idx, col in enumerate(trans_col):
+        values = []
+        for snr in np.sort(df["snr"].unique()):
+            df_snr = df[df["snr"] == snr]
+            if not avsec_col:
+                wer_snr = wer_per_kw_mean(df_snr["reference_kw"].values, df_snr[col].values,
+                                          avr_over_all_kw=False)
+
+            else:
+                wer_snr = df_snr["wer_human_kw"].mean()
+            values.append(wer_snr)
+        values = torch.Tensor(values) * 100
+
+        for i in range(3):
+            plt.plot(
+                positions,
+                values[:, i].numpy(),
+                color=kw_colors[i],
+                label=f"Machine | {grid_kw_labels[i]} | {trans_col_names[col_idx]}",
+                linewidth=2,
+                marker="x",
+                linestyle=line_styles[col_idx],
+            )
+    plt.xlabel("SNR")
+    plt.ylabel("WER in %")
+    plt.title(f"Microscopic WER")
+    plt.xticks(labels=x_labels, ticks=range(len(x_labels)))
+
+    plt.xlabel("SNR")
+    plt.ylabel("Average WER in %")
+    plt.ylim(0, 101)
+    plt.grid(alpha=0.3)
+    plt.legend(fontsize=legend_text_size)
+
+    if save_at:
+        plt.savefig(save_at, bbox_inches="tight")
+    else:
+        plt.show()

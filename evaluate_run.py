@@ -95,7 +95,11 @@ def evaluate_run(path: Path, device: torch.device | None = None):
 
 if __name__ == '__main__':
     paths = [
-        "inferences/turbo_bc_fa_fixed_v4",
+        "inferences/grid_bc_temp0.5_turbo_v4",
+        "inferences/grid_bc_temp0.25_turbo_v4",
+        "inferences/grid_bc_temp0.75_turbo_v4",
+        "inferences/grid_bc_temp1.0_turbo_v4",
+        #"inferences/grid_bc_parakeet_v4"
     ]
     for p in paths:
         evaluate_run(Path(p), select_device())

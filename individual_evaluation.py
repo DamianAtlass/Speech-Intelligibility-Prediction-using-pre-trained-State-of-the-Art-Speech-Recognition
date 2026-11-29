@@ -3,7 +3,7 @@ from pathlib import Path
 from utils.Evaluator import Evaluator
 from utils.new_config_dataclass import load_config
 from utils.ResultManager import PredictionManager, CorrelationManager
-from utils.plotting_utils import plot_x_to_snr
+from utils.plotting_utils import plot_x_to_snr, plot_human_data_micro
 
 
 def plot_graphs():
@@ -81,12 +81,64 @@ def plot_graphs():
     )
     e_turbo_and_parakeet.plot_corr_per_snr(col_name="mtd",save_at="mtd_corr_per_snr.png",)
 
+    #microscopic WER
+
+    plot_human_data_micro(
+        df=df_turbo_finetuned,
+        trans_col=[
+            "machine_transcript_kw_fixed",
+            # "machine_transcript_kw_est",
+            "machine_transcript_kw_from_time_align",
+        ],
+        trans_col_names=[
+            "index-based",
+            # "phonetic-match",
+            "timestamp-based",
+        ],
+        save_at=e_turbo_finetuned.save_dir/"microscopic_keywords_wer.png",
+        legend_text_size=12,
+    )
+
+    plot_human_data_micro(
+        df=df_para_finetuned,
+        trans_col=[
+            "machine_transcript_kw_fixed",
+            # "machine_transcript_kw_est",
+            "machine_transcript_kw_from_time_align",
+        ],
+        trans_col_names=[
+            "index-based",
+            # "phonetic-match",
+            "time-alignment-based",
+        ],
+        save_at=e_para_finetuned.save_dir / "microscopic_keywords_wer.png",
+        legend_text_size=12,
+    )
+
     #tad
 
     e_para_default_and_finetuned.plot_microscopic_x_to_snr(
         col_name="tad_kw",
-        s=7,
-        save_at="tad_para_finetuned_and_default.png"
+        legend_text_size=12,
+        save_at="tad_finetuned_and_default.png",
+    )
+
+    e_para_default_and_finetuned.plot_microscopic_x_to_snr(
+        col_name="tad_kw_fixed",
+        legend_text_size=12,
+        save_at="tad_fixed_finetuned_and_default.png"
+    )
+
+    e_whisper_default_and_finetuned.plot_microscopic_x_to_snr(
+        col_name="tad_kw",
+        legend_text_size=12,
+        save_at="tad_finetuned_and_default.png",
+    )
+
+    e_whisper_default_and_finetuned.plot_microscopic_x_to_snr(
+        col_name="tad_kw_fixed",
+        legend_text_size=12,
+        save_at="tad_fixed_finetuned_and_default.png"
     )
 
     # e_turbo_and_parakeet.plot_metric_heatmap_micro(metric_column="tad_kw",
@@ -127,18 +179,40 @@ def generate_correlation_summary():
     configs = [load_config(Path(p) / "config.yaml") for p in paths]
     CorrelationManager.compare_correlations(configs)
 
+import pandas as pd
+def stack_columns(df: pd.DataFrame, target: str, columns:list, names=None):
+    new_df = None
+    for i, col in enumerate(columns):
+        assert col in df.columns, f"Columns '{col}' not in df.columns"
+        cp = df.copy()
+
+        cp["type"] = col if names is None else names[i]
+        cp = cp.rename(columns={col: target})
+
+        if new_df is None:
+            new_df = cp
+        else:
+            new_df = pd.concat([new_df, cp])
+    return new_df.reset_index()
+
 def plots_wip():
+    df_para_finetuned = Evaluator.load_df(
+        {"name": "Parakeet ctc-1.1b (fine-tuned)",
+         "path": "inferences/parakeet_dummy_2",
+         "restricted_vocab": False, })
 
-    df_para_default= Evaluator.load_df({"name": "Parakeet ctc-1.1b (default)",
-                                              "path": "inferences/grid_bc_parakeet_default",
-                                              "restricted_vocab": False, })
+    df = stack_columns(df_para_finetuned.copy(), "target_kw", [
+        "machine_transcript_kw_fixed",
+        # "machine_transcript_kw_est",
+        "machine_transcript_kw_from_time_align",
+    ], names=["transcript | keywords only | index-based", "transcript | keywords only | timestamp-based"])
 
-    df_para_finetuned = Evaluator.load_df({"name": "Parakeet ctc-1.1b (finetuned)",
-                                           "path": "inferences/grid_bc_parakeet_v4",
-                                           "restricted_vocab": False, })
+    e_tmp = Evaluator([df], "")
 
-    e = Evaluator([df_para_default, df_para_finetuned], save_dir="wip")
-
+    e_tmp.plot_wer(kw_col="target_kw", ref_col="reference_kw",
+                   shifting_attribute="type", plot_machine_transcript=True,
+                   save_at="wer_keywords.png",
+                   )
 
 if __name__ == '__main__':
-    generate_correlation_summary()
+    plot_graphs()
