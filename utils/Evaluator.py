@@ -82,7 +82,7 @@ class Evaluator:
             df=self.df[["reference_kw", "machine_transcript_kw_est", "name", "snr", "human_transcript_kw"]],
             col_label="foo",
             shifting_attribute="name",
-            save_at=self.save_dir/save_at,
+            save_at=self.save_dir/save_at if save_at else None,
         )
 
     def calculate_stoi_corr(self):

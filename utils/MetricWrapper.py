@@ -157,7 +157,7 @@ class MetricWrapper:
             length_of_transcript_in_tokens = len(transcript_alignments[trans_idx]["tokens"])
             # original formula states frame length, but that's an DNN/HMM based model. Should mostly be 1 with grid/bc
 
-            tad = (abs(trans_start - ref_start) + abs(trans_end - ref_end))/length_of_transcript_in_tokens
+            tad = (abs(trans_start - ref_start) + abs(trans_end - ref_end))/(ref_end - ref_start)
             tad_per_kw.append(tad)
 
         return tad_per_kw

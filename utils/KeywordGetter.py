@@ -196,8 +196,9 @@ class KeywordGetter:
                 duration_in_window = max(0, min(window_end, e) - max(window_start, s))
                 durations.append(duration_in_window)
 
-            longest_word_in_window_idx = durations.index(max(durations)) if len(durations) > 0 else None
-            kw_word_idx_list.append(longest_word_in_window_idx)
+            max_dur = max(durations, default=0)
+            longest_word_in_window_idx = durations.index(max_dur) if len(durations) > 0 else None
+            kw_word_idx_list.append(longest_word_in_window_idx if max_dur > 0 else None)
         assert len(kw_word_idx_list) == 3
 
         return kw_word_idx_list
