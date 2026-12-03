@@ -3,7 +3,7 @@ from pathlib import Path
 from utils.Evaluator import Evaluator
 from utils.new_config_dataclass import load_config
 from utils.ResultManager import PredictionManager, CorrelationManager
-from utils.plotting_utils import plot_x_to_snr, plot_human_data_micro
+from utils.plotting_utils import plot_x_to_snr, plot_human_data_micro, box_or_barplot_microscopic_x_to_snr
 
 
 def plot_graphs():
@@ -118,30 +118,26 @@ def plot_graphs():
     #tad
 
     e_para_default_and_finetuned.plot_microscopic_x_to_snr(
-        col_name="tad_kw",
-        legend_text_size=12,
-        save_at="tad_finetuned_and_default.png",
-    )
-
-    e_para_default_and_finetuned.plot_microscopic_x_to_snr(
         col_name="tad_kw_fixed",
-        legend_text_size=12,
-        save_at="tad_fixed_finetuned_and_default.png"
+        legend_text_size=10,
+        save_at="tad_fixed_finetuned_and_default.png",
+        ylim=3,
     )
 
-    e_whisper_default_and_finetuned.plot_microscopic_x_to_snr(
-        col_name="tad_kw",
-        legend_text_size=12,
-        save_at="tad_finetuned_and_default.png",
+    box_or_barplot_microscopic_x_to_snr(
+        df=e_turbo_finetuned.df,
+        col_name="tad_kw_fixed",
+        y_lim=3,
+        save_at=e_turbo_finetuned.save_dir / "tad_kw_fixed.png",
     )
 
     e_whisper_default_and_finetuned.plot_microscopic_x_to_snr(
         col_name="tad_kw_fixed",
         legend_text_size=12,
         save_at="tad_fixed_finetuned_and_default.png"
-    )
+    ) #buggy?
 
-    # e_turbo_and_parakeet.plot_metric_heatmap_micro(metric_column="tad_kw",
+    # e_turbo_and_parakeet.plot_metric_heatmap_micro(metric_column="tad_kw_fixed",
     #                                                remove_outliers=[False, False],
     #                                                max_value_in_bin=[70, 500],
     #                                                y_bins=[60, [60, 60, 150]],
@@ -149,13 +145,13 @@ def plot_graphs():
     #                                                save_as="macro_TAD_2dhist.png",
     #                                                )
 
-    e_turbo_finetuned.plot_metric_heatmap_micro(metric_column="entropy_kw_est",
-                                      remove_outliers=[False, False],
-                                      max_value_in_bin=[40, 1750],
-                                      y_lim_top=[4, 2],
-                                      y_bins=[[40, 80, 40], 100],
-                                      save_as="macro_entropy_2dhist.png",
-                                      )
+    # e_turbo_finetuned.plot_metric_heatmap_micro(metric_column="entropy_kw_fixed",
+    #                                   remove_outliers=[False, False],
+    #                                   max_value_in_bin=[40, 1750],
+    #                                   y_lim_top=[4, 2],
+    #                                   y_bins=[[40, 80, 40], 100],
+    #                                   save_as="micro_entropy_2dhist.png",
+    #                                   )
 
 
 
@@ -196,23 +192,18 @@ def stack_columns(df: pd.DataFrame, target: str, columns:list, names=None):
     return new_df.reset_index()
 
 def plots_wip():
-    df_para_finetuned = Evaluator.load_df(
-        {"name": "Parakeet ctc-1.1b (fine-tuned)",
+    df_turbo_finetuned = Evaluator.load_df(
+        {"name": "Whisper turbo (fine-tuned)",
          "path": "inferences/parakeet_dummy_2",
          "restricted_vocab": False, })
 
-    df = stack_columns(df_para_finetuned.copy(), "target_kw", [
-        "machine_transcript_kw_fixed",
-        # "machine_transcript_kw_est",
-        "machine_transcript_kw_from_time_align",
-    ], names=["transcript | keywords only | index-based", "transcript | keywords only | timestamp-based"])
+    e_turbo_finetuned = Evaluator(dataframes=[df_turbo_finetuned], save_dir="singular_turbo")
 
-    e_tmp = Evaluator([df], "")
-
-    e_tmp.plot_wer(kw_col="target_kw", ref_col="reference_kw",
-                   shifting_attribute="type", plot_machine_transcript=True,
-                   save_at="wer_keywords.png",
-                   )
-
+    box_or_barplot_microscopic_x_to_snr(
+        df=e_turbo_finetuned.df,
+        col_name="entropy_kw_est",
+        y_lim=3,
+        #save_at=e_turbo_finetuned.save_dir / "tad_kw_fixed.png",
+    )
 if __name__ == '__main__':
     plot_graphs()
