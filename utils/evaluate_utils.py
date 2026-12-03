@@ -44,7 +44,8 @@ woo = {
 }
 
 laptev_alpha_value: float = 0.6
-alpha_values = [0.3, 0.4, 0.5, 0.6, 0.7, .8, .9, .95, .99]
+alpha_values = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, .8, .9, .95, .99]
+alpha_values = [0.3]
 mtd_delta_t_list = [1, 2, 3, 4, 5]
 def remove_nan(x: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     is_nan = torch.isnan(x) | torch.isnan(y)
@@ -376,31 +377,40 @@ def evaluate_individual_run_grid(config: InferenceConfig,
 
     if config.runs_per_sample > 1:
         if not config.extract_logprobs and config.word_timestamps: raise ValueError("Not supported.")
-        grouped_df = df_single_run.groupby("audio_path")
 
-        def compute_stats(group: pd.DataFrame):
-            return pd.Series({
-                "snr": group["snr"].iloc[0],
-                "reference_kw": group["reference_kw"].iloc[0],
-                "human_transcript_kw": group["human_transcript_kw"].iloc[0],
-                "wer_human_kw": group["wer_human_kw"].iloc[0],
-                "tad_kw_var": wrapper(torch.var)(group["tad_kw"]),
-                "entropy_kw_from_time_align_var": wrapper(torch.var)(group["entropy_kw_from_time_align"]),
-                "mtd_var": wrapper(torch.var)(group["mtd"]),
-            })
+        vocab_dir = config.output_path / ("results_restrict_vocab" if restrict_vocab else "results_full_vocab")
 
-        print("Creating the grouped dataframe...", end="")
-        with catch_time() as t:
-            grouped_df: pd.DataFrame = grouped_df.apply(compute_stats).reset_index()
+        file_name_grouped_df = vocab_dir / "df_grouped.pkl"
+        print("Creating/Loading the grouped dataframe...", end="")
+        if file_name_grouped_df.exists():
+            print("Load df from disk...")
+            grouped_df: pd.DataFrame = pd.read_pickle(file_name_grouped_df)
+        else:
+            grouped_df = df_single_run.groupby("audio_path")
 
-        print(f"took: {t():.2f} s.")
+            def compute_stats(group: pd.DataFrame):
+                return pd.Series({
+                    "snr": group["snr"].iloc[0],
+                    "reference_kw": group["reference_kw"].iloc[0],
+                    "human_transcript_kw": group["human_transcript_kw"].iloc[0],
+                    "wer_human_kw": group["wer_human_kw"].iloc[0],
+                    "tad_kw_fixed_var": wrapper(torch.var)(group["tad_kw_fixed"]),
+                    "entropy_kw_fixed_var": wrapper(torch.var)(group["entropy_kw_fixed"]),
+                    "mtd_var": wrapper(torch.var)(group["mtd"]),
+                })
+
+            with catch_time() as t:
+                print("Create df_grouped...")
+                grouped_df: pd.DataFrame = grouped_df.apply(compute_stats).reset_index()
+                grouped_df.to_pickle(file_name_grouped_df)
+            print(f"took: {t():.2f} s.")
 
         ## plot stuff
 
         dir_runs = dir_plots / "multiple_runs"
         dir_runs.mkdir(parents=False)
 
-        metrics = ["tad_kw_var", "entropy_kw_from_time_align_var", "mtd_var"]
+        metrics = ["tad_kw_fixed_var", "entropy_kw_fixed_var", "mtd_var"]
         CorrelationManager.calculate_and_save_correlations(
             df=grouped_df,
             metrics=metrics,
@@ -1133,7 +1143,7 @@ def get_data(
     def pick_correct_token_values(
             value_per_token: torch.Tensor,
             kw_indexes: list[int | None],
-            aggr: Literal["mean", "min"],
+            aggr: Literal["mean", "min", "laptev"],
             words_to_token_idx: list[list[int]]
     ) -> list:
         result_array: list[float] = []
@@ -1147,6 +1157,8 @@ def get_data(
                     result_array.append(float(value_per_token[i].mean().item()))
                 elif aggr == "min":
                     result_array.append(float(value_per_token[i].min().item()))
+                elif aggr == "laptev":
+                    result_array.append(aggregate_laptev([value_per_token[e] for e in i]))
                 else:
                     raise ValueError(f"Unknown aggregation {aggr}")
         return result_array
@@ -1177,6 +1189,8 @@ def get_data(
         laptev_kw_est: list = []
         laptev_kw_from_time_align: list = []
         laptev_kw_fixed: list = []
+        laptev_alpha_kw_fixed: list[list[dict|None]] = []
+
 
         no_transcript_counter = 0
 
@@ -1185,7 +1199,7 @@ def get_data(
         nan_kw_posterior_counter_from_time_align = 0
         nan_kw_posterior_counter_fixed = 0
 
-
+        counter = 0
         for index, row in tqdm(df.iterrows(), total=len(df), smoothing=0):
 
             transcript_exists = row["machine_transcript"] != ""
@@ -1210,6 +1224,7 @@ def get_data(
                 entropy_kw_fixed.append([torch.nan, torch.nan, torch.nan])
 
                 laptev_kw_fixed.append([torch.nan, torch.nan, torch.nan])
+                laptev_alpha_kw_fixed.append([None, None, None])
 
                 laptev_alpha.append({k: {"min": torch.nan, "mean": torch.nan} for k in alpha_values})
 
@@ -1284,6 +1299,12 @@ def get_data(
 
                 laptev_per_token_alpha: dict = {a: MetricWrapper.laptev_ginsbrug_confidence(posteriors_no_nan, alpha=a) for a in
                                                 alpha_values}
+
+                laptev_reversed = [
+                    {key: values[i] for key, values in laptev_per_token_alpha.items()}
+                    for i in range(len(next(iter(laptev_per_token_alpha.values()))))
+                ]
+
                 laptev_alpha.append({k: {"min": v.min(), "mean": v.mean()} for k,v in laptev_per_token_alpha.items()})
 
                 del posteriors, posteriors_no_nan
@@ -1333,6 +1354,14 @@ def get_data(
                      transcript=words,
                      return_idx=True))
                 assert len(estimated_transcript_kw_idx_per_word) == 3
+
+                tmp_kw_laptev_alpha: list[dict | None] = pick_correct_token_values(
+                    value_per_token=laptev_reversed,
+                    kw_indexes=fixed_transcript_kw_idx,
+                    aggr="laptev",
+                    words_to_token_idx=words_to_token_idx)
+
+                laptev_alpha_kw_fixed.append(tmp_kw_laptev_alpha)
 
                 estimated_transcript_kw: list[str|None] = [None if idx is None else words[idx] for idx in estimated_transcript_kw_idx_per_word]
 
@@ -1417,6 +1446,7 @@ def get_data(
                     machine_transcript_kw_idx=fixed_transcript_kw_idx,
                     add_offset=model_name == "whisper", )
                 )
+            counter+=1
 
         df["macroscopic_entropy"] = macroscopic_entropy
         df["laptev"] = laptev
@@ -1432,6 +1462,7 @@ def get_data(
         df["mtd"] = mean_temporal_distance
         df["normalized_decoded_tokens_without_timestamps"] = normalized_decoded_tokens_without_timestamps_list
         df["mtd_different_delta_t"] = mtd_different_delta_t
+        df["laptev_alpha_kw_fixed"] = laptev_alpha_kw_fixed
         del (macroscopic_entropy, machine_transcript_kw_est_idx, machine_transcript_kw_est, entropy_kw_est)
 
         if word_timestamps:
@@ -1469,6 +1500,7 @@ def get_data(
         laptev: list = []
         laptev_kw_est: list = []
         laptev_alpha: list[dict] = []
+        laptev_alpha_kw_fixed: list[list[dict]] = []
 
         no_transcript_counter = 0
 
@@ -1619,6 +1651,7 @@ def get_data(
         df["entropy_kw_est"] = entropy_kw_est
         df["mtd"] = mean_temporal_distance
         df["normalized_decoded_tokens_without_timestamps"] = normalized_decoded_tokens_without_timestamps_list
+        df["laptev_alpha_kw_fixed"] = laptev_alpha_kw_fixed
         del (macroscopic_entropy, machine_transcript_kw_est_idx, machine_transcript_kw_est, entropy_kw_est)
 
 
@@ -1750,3 +1783,16 @@ def even_out_snrs(df: pd.DataFrame) -> pd.DataFrame:
 def has_even_snrs(df: pd.DataFrame) -> bool:
     s = set(df.groupby("snr")["audio_path"].nunique())
     return len(s) == 1
+
+def aggregate_laptev(dicts):
+    """
+    dicts: list of dicts like {0.3: tensor(0.2530, device='cuda:0'), ...}
+           (all dicts share the same keys)
+    returns: {0.3: {"mean": float, "min": float}, ...}
+    """
+    result = {}
+    for key in dicts[0]:
+        # .item() / float() moves the value off the GPU and gives a plain float
+        vals = torch.tensor([float(d[key]) for d in dicts])
+        result[key] = {"mean": vals.mean().item(), "min": vals.min().item()}
+    return result
