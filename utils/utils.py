@@ -11,9 +11,11 @@ def download_models():
 def wer_per_kw(references_kw, transcripts_kw) -> np.ndarray:
     assert isinstance(references_kw, list) or isinstance(references_kw, pd.Series) or isinstance(references_kw,np.ndarray)
     assert isinstance(references_kw, list) or isinstance(references_kw, pd.Series) or isinstance(references_kw,np.ndarray)
-    assert len(references_kw[0]) == len(transcripts_kw[0])
+    assert len(list(references_kw)[0]) == len(list(transcripts_kw)[0])
 
-    num_keywords = len(references_kw[0])
+
+    assert True if list(transcripts_kw)[0][0] is None else isinstance(list(transcripts_kw)[0][0], str), "This is not a keyword column!"
+    num_keywords = len(list(references_kw)[0])
     results = []
 
     for i in range(num_keywords):
@@ -27,9 +29,9 @@ def wer_per_kw(references_kw, transcripts_kw) -> np.ndarray:
 def wer_per_kw_mean(references_kw, transcripts_kw, avr_over_all_kw=True) -> list[float] | float:
     assert isinstance(references_kw, list) or isinstance(references_kw, pd.Series) or isinstance(references_kw, np.ndarray)
     assert isinstance(references_kw, list) or isinstance(references_kw, pd.Series) or isinstance(references_kw, np.ndarray)
-    assert len(references_kw[0]) == len(transcripts_kw[0])
+    assert len(list(references_kw)[0]) == len(list(transcripts_kw)[0]), "sdsdf"
 
-    num_keywords = len(references_kw[0])
+    num_keywords = len(list(references_kw)[0])
     results = wer_per_kw(references_kw, transcripts_kw)
     results = results.mean(axis=1)
     assert len(results) == num_keywords

@@ -46,8 +46,10 @@ labels_dict_long = {
     "laptev_alpha": "Laptev Ginsburg Confidence",
     "dispersion_kw": "Dispersion",
     "tad_kw_var": "variance of the TAD",
+    "tad_kw_fixed_var": "variance of the TAD",
     "entropy_kw_from_time_align_var": "variance of the entropy",
     "entropy_kw_est_var": "variance of the entropy",
+    "entropy_kw_fixed_var": "variance of the entropy",
     "mtd_var": "variance of the MTD",
     "wer_human_kw": "WER of human results",
     "mtd_different_delta_t": "MTD with different delta_t",
@@ -76,8 +78,10 @@ labels_dict_short = {
     "laptev_kw_from_time_align": "Lapt.-Gins.-Confidence",
     "laptev_alpha": "Laptev-Ginsburg-Confidence",
     "tad_kw_var": "var. of TAD",
+    "tad_kw_fixed_var": "var. of TAD",
     "entropy_kw_from_time_align_var": "var. of entropy",
     "entropy_kw_est_var": "var. of entropy",
+    "entropy_kw_fixed_var": "var. of entropy",
     "dispersion_kw": "Dispersion",
     "wer_human_kw": "WER of human results",
     "mtd_var": "var. of the MTD",
@@ -451,7 +455,9 @@ def plot_microscopic_x_to_snr(df: pd.DataFrame,
                               output_path: Path = None,
                               save_at = None,
                               s = 5,
-                              legend_text_size=None): # scale figure size
+                              legend_text_size=None,
+                              ylim=None,
+                              ): # scale figure size
     """
     Regular plot for unspecific columns to (line)plot for each SNR.
     """
@@ -494,7 +500,7 @@ def plot_microscopic_x_to_snr(df: pd.DataFrame,
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
     plt.ylabel(f"microscopic {y_axis_label or col_label or get_label(col_name)}")
-    plt.ylim(0)
+    plt.ylim(0, ylim)
     plt.grid()
     plt.legend(fontsize=legend_text_size)
 
@@ -557,7 +563,16 @@ def plot_corr_per_snr(df: pd.DataFrame,
     plt.close()
 
 
-
+def _mask_outliers(mat: np.ndarray, z: float) -> np.ndarray:
+    """Set values with |z-score| > z to NaN, column-wise (per keyword). NaNs are ignored."""
+    mat = mat.copy()
+    mu = np.nanmean(mat, axis=0)
+    sd = np.nanstd(mat, axis=0)
+    sd = np.where(sd > 0, sd, np.nan)          # constant column -> nothing is an outlier
+    with np.errstate(invalid="ignore"):
+        zscores = np.abs((mat - mu) / sd)
+    mat[zscores > z] = np.nan
+    return mat
 
 def box_or_barplot_microscopic_x_to_snr(
         df: pd.DataFrame,
@@ -566,133 +581,105 @@ def box_or_barplot_microscopic_x_to_snr(
         special_metric: Literal["correlation"]|None = None,
         y_axis_label: str = None,
         output_path: Path = None,
-        box_or_bar: Literal["box", "bar"] = "bar",):
+        box_or_bar: Literal["box", "bar"] = "bar",
+        y_lim=None,
+        save_at = None,
+        remove_outliers: bool = False,
+        z_thresh: float = 3.0,
+):
     """
     Create 3 boxplots per SNR and group values by the keyword.
     CAN be used to plot correlation to human_transcripts_kw per keyword and SNR, but doesn't have to.
     """
     y_axis_label = get_y_axis_label(col_name) if y_axis_label is None else y_axis_label
 
-    if not special_metric and "kw" not in col_name:
-        raise ValueError("This plot is for microscopic plotting (per kw)!")
+    import warnings
+    from matplotlib.patches import Patch
 
-    x_labels = get_x_labels(df["snr"].unique())
+    col_label = col_label or col_name          # avoids "Average None ..." in the title
+    n_kw = len(grid_kw_labels)
 
-    values_per_snr = []
-    for snr in np.sort(df["snr"].unique()):
+    snrs = sorted(df["snr"].dropna().unique())
+    x_labels = get_x_labels(snrs)
 
-        df_snr = df[df["snr"] == snr]
-        values_current_snr = []
-        for i_kw in range(3):
-            values_keyword = []
-            keywords: list[str] = grid_kw_vocab[grid_kw_labels[i_kw]]
-            for keyword in keywords:
-                df_snr_keyword = df_snr[
-                    df_snr["reference_kw"].str[i_kw].eq(keyword)
-                ]
-                #calculate metric to plot
-                if not special_metric:
-                    values_for_this_keyword = df_snr_keyword[col_name].apply(lambda x: x[i_kw])
-                    values_for_this_keyword = values_for_this_keyword[values_for_this_keyword.notnull()]
+    # --- list-of-3 (float | None) column -> (n_rows, 3) float matrix with NaN ---
+    def _to_matrix(series: pd.Series) -> np.ndarray:
+        rows = []
+        for v in series:
+            if v is None or (np.isscalar(v) and pd.isna(v)):
+                rows.append([np.nan] * n_kw)
+            else:
+                rows.append([np.nan if (x is None or pd.isna(x)) else float(x) for x in v])
+        return np.asarray(rows, dtype=float).reshape(-1, n_kw)
 
-                    tmp2 = np.mean(values_for_this_keyword)
-                    assert tmp2 != np.nan
-                    values_keyword.append(tmp2)
-                elif special_metric == "correlation":
-                    x = df_snr_keyword["tad_kw"].apply(lambda x: x[i_kw])
+    means = np.full((len(snrs), n_kw), np.nan)
+    stds = np.full((len(snrs), n_kw), np.nan)
+    raw = [[None] * n_kw for _ in snrs]
 
-                    y1 = df_snr_keyword[col_name].apply(lambda x: x[i_kw])
-                    y2 = df_snr_keyword["human_transcript_kw"].apply(lambda x: x.split()[i_kw])
-                    y = (y1!=y2).astype(int) # wer with human results basically
-                    x_ranked = stats.rankdata(x)
-                    y_ranked = stats.rankdata(y)
-                    del y, x
+    n_removed = 0
+    for i, snr in enumerate(snrs):
+        sub = df[df["snr"] == snr]
+        mat = _to_matrix(sub[col_name])
 
-                    # spearman corr == pearson corr of ranks
-                    regr = stats.pearsonr(x_ranked, y_ranked)
-                    values_keyword.append(regr.statistic)
-                    #regr.pvalue
-                else:
-                    raise NotImplementedError
-            values_current_snr.append(values_keyword)
-        values_per_snr.append(values_current_snr)
+        if remove_outliers:
+            before = np.isfinite(mat).sum()
+            mat = _mask_outliers(mat, z_thresh)
+            n_removed += before - np.isfinite(mat).sum()
 
-    if box_or_bar=="box":
-        space_between_plots = 2
-        a = 3 + space_between_plots
+        means[i] = np.nanmean(mat, axis=0)
+        stds[i] = np.nanstd(mat, axis=0)
+        for k in range(n_kw):
+            col = mat[:, k]
+            raw[i][k] = col[np.isfinite(col)]
 
-        positions = torch.Tensor(range(len(x_labels)))*a+1
-        plt.figure(figsize=[10, 5])
+    if remove_outliers:
+        print(f"Removed {n_removed} outliers (|z| > {z_thresh}) from {col_name}")
 
-        #https://stackoverflow.com/questions/16592222/how-to-create-grouped-boxplots
-        def setBoxColors(bp):
-            for i in range(3):
-                c = kw_colors[i]
-                setp(bp['boxes'][i], color=c)
-                setp(bp['caps'][i*2], color=c)
-                setp(bp['caps'][i*2+1], color=c)
-                setp(bp['whiskers'][i*2], color=c)
-                setp(bp['whiskers'][i*2+1], color=c)
-                setp(bp['fliers'][i], markeredgecolor=c)
-                setp(bp['medians'][i], color=c)
+    plt.figure(figsize=(12, 6))
+    ax = plt.gca()
+    ax.set_axisbelow(True)
+    plt.grid(axis="y")
 
-        for i, snr_values in enumerate(values_per_snr):
-            pos = list(range(i*a, (i*a)+a))[:-space_between_plots]
-            bp = boxplot(snr_values, positions = pos, widths = 0.6)
-            setBoxColors(bp)
+    positions = np.arange(len(snrs))
+    group_width = 0.8
+    width = group_width / n_kw
 
-        # create lines, use them for the legend and make them invisible afterwards
-        hG, = plot([1, 1], 'g-')
-        hB, = plot([1, 1], 'b-')
-        hR, = plot([1, 1], 'r-')
+    for k, (kw, color) in enumerate(zip(grid_kw_labels, kw_colors)):
+        offsets = positions + (k - (n_kw - 1) / 2) * width
 
-        legend((hG, hB, hR), (grid_kw_labels[0], grid_kw_labels[1], grid_kw_labels[2]))
-        hB.set_visible(False)
-        hB.set_visible(False)
-        hG.set_visible(False)
-    elif box_or_bar=="bar":
-        space_between_plots = 3
-        n_groups = 3
-
-        # Increase this to make the bars thicker
-        group_width = 4
-        bar_width = group_width / n_groups
-
-        positions = np.arange(len(x_labels)) * (n_groups + space_between_plots)
-
-        plt.figure(figsize=[12, 6])
-        plt.grid(axis="y")
-
-        for i, snr_values  in enumerate(values_per_snr):
-            # Positions of the 3 bars within this group
-            offsets = (np.arange(n_groups) - (n_groups - 1) / 2) * (
-                    bar_width + 0.2
+        if box_or_bar == "bar":
+            plt.bar(
+                offsets, means[:, k], width=width * 0.9,
+                yerr=None if special_metric == "correlation" else stds[:, k],
+                capsize=4, color=color, label=kw, ecolor="black",
             )
-            means = [np.mean(o) for o in snr_values]
-            std_dev = [np.std(o) for o in snr_values]
-            for j in range(n_groups):
-                plt.bar(
-                    positions[i] + offsets[j],
-                    means[j],
-                    yerr=std_dev[j],
-                    width=bar_width,
-                    color=kw_colors[j],
-                    capsize=4,
-                    label=grid_kw_labels[j] if i == 0 else None
-                )
+        else:  # box
+            data = [d if len(d) else np.array([np.nan]) for d in (raw[i][k] for i in range(len(snrs)))]
+            plt.boxplot(
+                data, positions=offsets, widths=width * 0.9, patch_artist=True,
+                boxprops=dict(facecolor=color, alpha=0.7),
+                medianprops=dict(color="black"),
+                manage_ticks=False,
+            )
+
+    if box_or_bar == "bar":
         plt.legend()
     else:
-        raise NotImplementedError
+        plt.legend(handles=[Patch(facecolor=c, alpha=0.7, label=kw) for kw, c in zip(grid_kw_labels, kw_colors)])
 
     figure_title = f"Average {col_label} of keywords {"(derived from time alignments) " if "from_time_align" in col_name else ""}grouped by reference keywords"
     plt.suptitle(wrap_text(figure_title))
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
     plt.ylabel(f"microscopic {y_axis_label or col_label}")
-    plt.ylim(0)
+    plt.ylim(0,y_lim)
 
     if output_path:
         plt.savefig(output_path/f'{figure_title}.png', bbox_inches="tight")
+    elif save_at:
+        plt.savefig(save_at, bbox_inches="tight")
+    else:
+        plt.show()
     plt.close()
 
 def barplot_x_to_snr(

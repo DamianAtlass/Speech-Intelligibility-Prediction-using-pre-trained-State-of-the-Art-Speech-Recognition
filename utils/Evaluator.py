@@ -156,7 +156,8 @@ class Evaluator:
                                   s=5,
                                   shifting_attribute="name",
                                   y_label=None,
-                                  legend_text_size=None
+                                  legend_text_size=None,
+                                  ylim=None,
                                   ):
         plot_microscopic_x_to_snr(
             self.df,
@@ -166,6 +167,7 @@ class Evaluator:
             s=s,
             y_axis_label=y_label,
             legend_text_size=legend_text_size,
+            ylim=ylim,
         )
 
 indi_eval_folder = Path.cwd() / "individual_evaluations"
