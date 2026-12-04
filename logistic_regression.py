@@ -43,6 +43,13 @@ def get_X_and_y(df: pd.DataFrame,
     filter = X.isna().any(axis=1)
     X = X[~filter]
     y = y[~filter]
+
+    X = X.astype("float64")
+    y = y.astype("float64")
+    filter = X.isna().any(axis=1) | y.isna()
+    X = X[~filter]
+    y = y[~filter]
+
     return X, y
 
 

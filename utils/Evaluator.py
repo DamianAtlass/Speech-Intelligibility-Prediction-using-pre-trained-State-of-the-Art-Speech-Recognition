@@ -25,18 +25,26 @@ class Evaluator:
     @classmethod
     def load_df(cls, run: dict):
         device = torch.device('cpu')
+        get_grouped = run.get("grouped", False)
 
         config = load_config((PROJECT_ROOT / run["path"]) / "config.yaml")
         with catch_time() as t:
             print(f"get dataset at {run["path"]}")
-            df = get_data(
-                config.model.name,
-                config.output_path,
-                config.data.test_split.dataset_type,
-                config.extract_logprobs,
-                config.word_timestamps,
-                run["restricted_vocab"],
-                device)
+            if not get_grouped:
+                df = get_data(
+                    config.model.name,
+                    config.output_path,
+                    config.data.test_split.dataset_type,
+                    config.extract_logprobs,
+                    config.word_timestamps,
+                    run["restricted_vocab"],
+                    device)
+            else:
+                results_dir = config.output_path / (
+                    "results_restrict_vocab" if run["restricted_vocab"] else "results_full_vocab")
+
+                df: pd.DataFrame = pd.read_pickle(results_dir/"df_grouped.pkl")
+
         print(f"Reading the generated files took: {t():.1f} s")
         df["name"] = run["name"]
         return df
@@ -158,6 +166,7 @@ class Evaluator:
                                   y_label=None,
                                   legend_text_size=None,
                                   ylim=None,
+                                  remove_outliers=False,
                                   ):
         plot_microscopic_x_to_snr(
             self.df,
@@ -168,6 +177,7 @@ class Evaluator:
             y_axis_label=y_label,
             legend_text_size=legend_text_size,
             ylim=ylim,
+            remove_outliers=remove_outliers,
         )
 
 indi_eval_folder = Path.cwd() / "individual_evaluations"

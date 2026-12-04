@@ -362,7 +362,7 @@ def plot_wer_to_snr(
     positions = range(len(x_labels))
     plt.figure(figsize=[12, 6])
     plt.tight_layout()
-    line_styles = ["--", ":", "-."]
+    line_styles = ["--", ":", "-.", "-"]
     plt.plot(positions, human_values, marker="o", label="human", linestyle="-")
 
     if plot_machine_transcript:
@@ -457,9 +457,15 @@ def plot_microscopic_x_to_snr(df: pd.DataFrame,
                               s = 5,
                               legend_text_size=None,
                               ylim=None,
+                              remove_outliers: bool = False,
+                              outlier_z_threshold: float = 3,
                               ): # scale figure size
     """
     Regular plot for unspecific columns to (line)plot for each SNR.
+
+    outlier_z_threshold: values whose z-score (computed per shifting attribute, SNR and keyword)
+                         exceeds this threshold in absolute value are removed before averaging.
+                         Set to None to disable outlier removal.
     """
     if "kw" not in col_name:
         raise ValueError("This plot is for microscopic plotting (per kw)!")
@@ -479,7 +485,15 @@ def plot_microscopic_x_to_snr(df: pd.DataFrame,
             for kw in range(3):
 
                 values_for_this_kw = df_snr[col_name].apply(lambda x: x[kw])
-                values_for_this_kw = values_for_this_kw[values_for_this_kw.notnull()]
+                values_for_this_kw = values_for_this_kw[values_for_this_kw.notnull()].astype(float)
+
+                # z-test based outlier removal
+                if remove_outliers and len(values_for_this_kw) > 1:
+                    std = values_for_this_kw.std(ddof=0)
+                    if std > 0:
+                        z_scores = (values_for_this_kw - values_for_this_kw.mean()) / std
+                        values_for_this_kw = values_for_this_kw[z_scores.abs() <= outlier_z_threshold]
+
                 tmp2 = np.mean(values_for_this_kw)
                 assert tmp2 != np.nan
                 values_current_snr.append(tmp2)
