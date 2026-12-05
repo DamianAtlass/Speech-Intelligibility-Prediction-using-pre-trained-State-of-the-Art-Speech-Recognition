@@ -17,6 +17,10 @@ from utils.variables import *
 from utils.wer_needleman_wunsch import wer_needleman_wunsch
 from utils.correlation_metrics import corr_or_mut
 from utils.utils import wer_per_kw, wer_per_kw_mean
+from scipy.stats import spearmanr
+
+
+
 kw_colors = ["green", "blue", "red"]
 kw_colors_short = ["g", "b", "r"]
 
@@ -45,6 +49,13 @@ labels_dict_long = {
     "laptev_kw_from_time_align": "Laptev Ginsburg Confidence (per keyword)",
     "laptev_alpha": "Laptev Ginsburg Confidence",
     "dispersion_kw": "Dispersion",
+    "dispersion_kw_n_is_2": "Dispersion (N = 2)",
+    "dispersion_kw_n_is_3": "Dispersion (N = 3)",
+    "dispersion_kw_n_is_4": "Dispersion (N = 4)",
+    "dispersion_kw_n_is_5": "Dispersion (N = 5)",
+    "dispersion_kw_n_is_6": "Dispersion (N = 6)",
+    "dispersion_kw_n_is_7": "Dispersion (N = 7)",
+    "dispersion_kw_n_is_8": "Dispersion (N = 8)",
     "tad_kw_var": "variance of the TAD",
     "tad_kw_fixed_var": "variance of the TAD",
     "entropy_kw_from_time_align_var": "variance of the entropy",
@@ -91,6 +102,13 @@ labels_dict_short = {
     "tad_kw_fixed": "TAD",
     "target": "TODO",
     "target_kw": "TODO_kw",
+    "dispersion_kw_n_is_2": "Dispersion (N = 2)",
+    "dispersion_kw_n_is_3": "Dispersion (N = 3)",
+    "dispersion_kw_n_is_4": "Dispersion (N = 4)",
+    "dispersion_kw_n_is_5": "Dispersion (N = 5)",
+    "dispersion_kw_n_is_6": "Dispersion (N = 6)",
+    "dispersion_kw_n_is_7": "Dispersion (N = 7)",
+    "dispersion_kw_n_is_8": "Dispersion (N = 8)",
 
 }
 def get_label(s: str, l: Literal["long", "short"] = "long") -> str:
@@ -600,6 +618,7 @@ def box_or_barplot_microscopic_x_to_snr(
         save_at = None,
         remove_outliers: bool = False,
         z_thresh: float = 3.0,
+        hide_outliers= False,
 ):
     """
     Create 3 boxplots per SNR and group values by the keyword.
@@ -674,6 +693,7 @@ def box_or_barplot_microscopic_x_to_snr(
                 boxprops=dict(facecolor=color, alpha=0.7),
                 medianprops=dict(color="black"),
                 manage_ticks=False,
+                showfliers=not hide_outliers
             )
 
     if box_or_bar == "bar":
@@ -1444,3 +1464,66 @@ def plot_human_data_micro(
         plt.savefig(save_at, bbox_inches="tight")
     else:
         plt.show()
+
+
+def plot_corr_over_snr(df, col_name, shifting_attibute="name",
+                       min_n=10, return_df=False, save_at=None):
+    LINESTYLES = ["-", "--", ":", "-."]
+
+    human_error = wer_per_kw(df["reference_kw"], df["human_transcript_kw"]).T
+    err = np.array([list(e) for e in human_error], dtype=float)    # (N, 3)
+    vals = np.array([list(v) for v in df[col_name]], dtype=float)  # (N, 3)
+    snr = df["snr"].to_numpy()
+    names = df[shifting_attibute].to_numpy()
+
+    snr_levels = np.sort(pd.unique(snr))          # shared across all names
+    name_levels = list(pd.unique(names))
+
+    # corr[name][snr_idx, kw_idx]
+    corr = {n: np.full((len(snr_levels), 3), np.nan) for n in name_levels}
+
+    for n in name_levels:
+        for i, s in enumerate(snr_levels):
+            m = (snr == s) & (names == n)
+            for k in range(3):
+                x, y = vals[m, k], err[m, k]
+                ok = ~(np.isnan(x) | np.isnan(y))
+                x, y = x[ok], y[ok]
+                if len(x) < min_n or np.std(x) == 0 or np.std(y) == 0:
+                    continue
+                corr[n][i, k] = spearmanr(x, y)[0]
+                print(spearmanr(x, y)[1])
+
+    _, ax = plt.subplots(figsize=(9, 5))
+
+    xpos = np.arange(len(snr_levels))  # equally spaced positions
+    for j, n in enumerate(name_levels):
+        for k, kw in enumerate(grid_kw_labels):
+            ax.plot(xpos, corr[n][:, k],
+                    color=kw_colors[k],
+                    linestyle=LINESTYLES[j % len(LINESTYLES)],
+                    marker="x",
+                    label=f"{n} | {kw}")
+
+    ax.axhline(0, color="black", lw=1, ls="-")
+    ax.set_xlabel("SNR", fontsize=12)
+    ax.set_ylabel(f"Spearman correlation", fontsize=12)
+    ax.set_title(f"Correlation of '{col_name}' with human keyword error vs. SNR")
+    ax.set_xticks(xpos)
+    ax.set_xticklabels(get_x_labels(snr_levels))
+    ax.tick_params(axis="both", labelsize=14)
+    ax.legend(fontsize=10, framealpha=1)
+    ax.grid(alpha=0.3)
+    plt.tight_layout()
+
+    if save_at:
+        plt.savefig(save_at, bbox_inches="tight")
+    else:
+        plt.show()
+    plt.close()
+
+    cols = pd.MultiIndex.from_product([name_levels, grid_kw_labels],
+                                      names=[shifting_attibute, "keyword"])
+    if return_df:
+        return pd.DataFrame(np.hstack([corr[n] for n in name_levels]),
+                        index=snr_levels, columns=cols)

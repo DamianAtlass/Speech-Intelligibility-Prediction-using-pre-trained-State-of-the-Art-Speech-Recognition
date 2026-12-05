@@ -7,8 +7,7 @@ from utils.variables import grid_kw_labels, grid_kw_vocab, grid_kw_indexes
 
 class MetricWrapper:
     @classmethod
-    def calculate_dispersion_grid(cls, rows_single_audio: pd.DataFrame):
-        rows_single_audio["avg_logprob"] = np.exp(rows_single_audio["avg_logprob"])
+    def calculate_dispersion_grid(cls, rows_single_audio: pd.DataFrame, n=4):
         dispersion_values: list[float] = []
 
         for kw_label in grid_kw_labels:
@@ -37,10 +36,10 @@ class MetricWrapper:
 
             assert len(rows_single_keyword_position) == len(possible_keywords)
 
-            probs: list[float] = sorted(rows_single_keyword_position["avg_logprob"],
-                                        reverse=True)  # exp applied earlier
+            probs = np.exp(rows_single_keyword_position["avg_logprob"])
+            probs: list[float] = sorted(probs,reverse=True)
 
-            dispersion_values.append(cls.dispersion(probs))
+            dispersion_values.append(cls.dispersion(probs, n=n))
 
         return dispersion_values
 
@@ -75,7 +74,7 @@ class MetricWrapper:
         return dispersion_value
 
     @staticmethod
-    def dispersion(probs: list[float]) -> float:
+    def dispersion(probs: list[float], n:int =4) -> float:
         """
         Args:
             probs: list[float], descendingly ordered list of probabilities for a specific keyword position
@@ -89,16 +88,16 @@ class MetricWrapper:
         IEEE/ACM Trans Audio Speech Lang Process. 2022;30:2141-2155.
         doi: 10.1109/taslp.2022.3184888. Epub 2022 Jun 30. PMID: 37007458; PMCID: PMC10065470.
         """
-        # probs = probs[:4]
+        probs = list(probs)
+        N = min(n, len(probs))
+
         for i in range(len(probs)):
             if probs[i] == 0:
                 probs[i] = 0.0000000000000000001
-        N = 4
+
         sums = 0
         for k in range(N):
             for l in range(k + 1, N):
-                if probs[k] == 0 or probs[l] == 0:
-                    pass
                 sums += np.log(probs[k] / probs[l])
         return (2 / (N * (N - 1))) * sums
 

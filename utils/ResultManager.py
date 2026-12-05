@@ -9,7 +9,7 @@ import xlsxwriter
 
 from utils.correlation_metrics import corr_or_mut
 from utils.new_config_dataclass import InferenceConfig
-
+import numpy as np
 
 def get_results_dir(output_path: Path) -> Path:
     path_list = list(output_path.parts)
@@ -182,7 +182,7 @@ class CorrelationManager(ResultManager):
     def calculate_and_save_correlations(cls, df: pd.DataFrame, metrics: list[str], save_dir: Path):
         correlations = {}
         for m in metrics:
-            if isinstance(df[m].iloc[0], list) or isinstance(df[m].iloc[0], torch.Tensor):
+            if isinstance(df[m].iloc[0], list) or isinstance(df[m].iloc[0], (list, torch.Tensor, np.ndarray)):
                 a = []
                 for kw_idx in [0, 1, 2]:
                     a.append(corr_or_mut(df=df, col_name=m, kw_idx=kw_idx, wer_col_or_kw_col='human_transcript_kw',

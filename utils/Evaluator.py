@@ -138,7 +138,7 @@ class Evaluator:
         plot_corr_per_snr(self.df, col_name=col_name, shifting_attribute="name", save_at=self.save_dir/save_at if save_at else None)
 
     def barplot_x_to_snr(self, col_name: str, save_at=None, plot_human_wer=False, shifting_attribute="name"):
-        df = self.df[[col_name, "snr", shifting_attribute, "wer_human_kw"]]
+        df = self.df[[col_name, "snr", shifting_attribute, "wer_human_kw"] if plot_human_wer else [col_name, "snr", shifting_attribute]]
         if plot_human_wer:
             assert col_name == "wer_machine"
 

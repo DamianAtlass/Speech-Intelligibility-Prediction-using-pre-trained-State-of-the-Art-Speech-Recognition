@@ -359,20 +359,21 @@ def evaluate_individual_run_grid(config: InferenceConfig,
     # GROUPED
     ## create grouped df
     def wrapper(func: Callable) -> Callable:
-        def inner(x) -> torch.Tensor|float:
-            x = torch.Tensor(x.tolist())
-            if len(x.shape) !=2:
-                #macroscopic
+        def inner(x) -> np.ndarray | float:
+            x = torch.tensor(x.tolist(), dtype=torch.float64)
+            if x.ndim != 2:
+                # macroscopic
                 x = x[:, None]
-            assert len(x.shape) ==2
-            result: torch.Tensor = torch.stack([
+            assert x.ndim == 2
+            result = torch.stack([
                 func(col[~torch.isnan(col)])
                 for col in x.T
             ])
-            assert result.shape == (3,) or result.shape == (1,)
+            assert result.shape in [(3,), (1,)]
             if result.shape == (1,):
                 return result.item()
-            return result
+            return result.numpy()  # <- numpy instead of tensor
+
         return inner
 
     if config.runs_per_sample > 1:
@@ -392,10 +393,12 @@ def evaluate_individual_run_grid(config: InferenceConfig,
                 return pd.Series({
                     "snr": group["snr"].iloc[0],
                     "reference_kw": group["reference_kw"].iloc[0],
+                    "reference": group["reference"].iloc[0],
                     "human_transcript_kw": group["human_transcript_kw"].iloc[0],
                     "wer_human_kw": group["wer_human_kw"].iloc[0],
                     "tad_kw_fixed_var": wrapper(torch.var)(group["tad_kw_fixed"]),
                     "entropy_kw_fixed_var": wrapper(torch.var)(group["entropy_kw_fixed"]),
+                    "machine_transcripts": group["machine_transcript"],
                     "mtd_var": wrapper(torch.var)(group["mtd"]),
                 })
 
@@ -426,7 +429,9 @@ def evaluate_individual_run_grid(config: InferenceConfig,
                     grouped_df,
                     col_name=m,
                     col_label=col_label,
-                    output_path=out)
+                    output_path=out,
+                    remove_outliers=True,
+                )
 
                 boxplot_microscopic_special_metric_per_keyword(
                     grouped_df[["reference_kw", m, "human_transcript_kw"]],
@@ -839,25 +844,40 @@ def evaluate_forced_alignment_run(
 
     dir_disp_plots = get_results_dir(output_path) / vocab_dir / "plots" / "dispersion"
     dir_disp_plots.mkdir(exist_ok=True, parents=True)
+    dispersion_n = ["dispersion_kw_n_is_2",
+     "dispersion_kw_n_is_3",
+     "dispersion_kw_n_is_4",
+     "dispersion_kw_n_is_5",
+     "dispersion_kw_n_is_6",
+     "dispersion_kw_n_is_7",
+     "dispersion_kw_n_is_8", ]
 
-    CorrelationManager.calculate_and_save_correlations(df=grouped_df, metrics=["dispersion_kw"], save_dir=dir_disp_plots)
+    CorrelationManager.calculate_and_save_correlations(df=grouped_df, metrics=dispersion_n, save_dir=dir_disp_plots)
 
     if not is_avsec:
         box_or_barplot_microscopic_x_to_snr(
             df=grouped_df,
-            col_name="dispersion_kw",
+            col_name="dispersion_kw_n_is_4",
             col_label="dispersion",
             box_or_bar="bar",
             output_path=dir_disp_plots)
 
         boxplot_microscopic_special_metric_per_keyword(
             df=grouped_df,
-            col_name="dispersion_kw",
+            col_name="dispersion_kw_n_is_4",
             col_compare_against_ref_kw="human_transcript_kw",
             special_metric="spearman_correlation",
             output_path=dir_disp_plots)
-
-        build_predictors(df=grouped_df, metrics_list=[["dispersion_kw"]], output_path=dir_disp_plots)
+        dispersion_n = [
+            ["dispersion_kw_n_is_2"],
+         ["dispersion_kw_n_is_3"],
+         ["dispersion_kw_n_is_4"],
+         ["dispersion_kw_n_is_5"],
+         ["dispersion_kw_n_is_6"],
+         ["dispersion_kw_n_is_7"],
+         ["dispersion_kw_n_is_8"],
+        ]
+        build_predictors(df=grouped_df, metrics_list=dispersion_n, output_path=dir_disp_plots)
 
     else:
         plot_x_to_snr(
@@ -1691,7 +1711,13 @@ def get_grouped_forced_align_df(df_forced_alignment_run: pd.DataFrame, output_pa
             "snr": group["snr"].iloc[0],
             "reference_kw": group["reference_kw"].iloc[0],
             "human_transcript_kw": group["human_transcript_kw"].iloc[0],
-            "dispersion_kw": MetricWrapper.calculate_dispersion_grid(group),
+            "dispersion_kw_n_is_2": MetricWrapper.calculate_dispersion_grid(group, n=2),
+            "dispersion_kw_n_is_3": MetricWrapper.calculate_dispersion_grid(group, n=3),
+            "dispersion_kw_n_is_4": MetricWrapper.calculate_dispersion_grid(group, n=4),
+            "dispersion_kw_n_is_5": MetricWrapper.calculate_dispersion_grid(group, n=5),
+            "dispersion_kw_n_is_6": MetricWrapper.calculate_dispersion_grid(group, n=6),
+            "dispersion_kw_n_is_7": MetricWrapper.calculate_dispersion_grid(group, n=7),
+            "dispersion_kw_n_is_8": MetricWrapper.calculate_dispersion_grid(group, n=8),
             "model_type": group["model_type"].iloc[0],
             "changes_in_words": calculate_changing_words(group)
         })
