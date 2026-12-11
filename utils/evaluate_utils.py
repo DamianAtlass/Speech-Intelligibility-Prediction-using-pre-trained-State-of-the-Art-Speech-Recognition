@@ -47,6 +47,7 @@ laptev_alpha_value: float = 0.6
 alpha_values = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, .8, .9, .95, .99]
 alpha_values = [0.3]
 mtd_delta_t_list = [1, 2, 3, 4, 5]
+mtd_delta_t_list = [1, 2, 3, 4, 5, 6, 7, 8]
 def remove_nan(x: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     is_nan = torch.isnan(x) | torch.isnan(y)
     return x[~is_nan], y[~is_nan]
@@ -731,22 +732,37 @@ def evaluate_individual_avsec_run(config: InferenceConfig,
 
     if config.runs_per_sample > 1:
         if not config.extract_logprobs and config.word_timestamps: raise ValueError("Not supported.")
-        grouped_df = df_single_run.groupby("internal_sample_id")
 
-        def compute_stats(group: pd.DataFrame):
+        vocab_dir = config.output_path / ("results_restrict_vocab" if restrict_vocab else "results_full_vocab")
+        file_name_grouped_df = vocab_dir / "df_grouped.pkl"
 
-            return pd.Series({
-                "snr": group["snr"].iloc[0],
-                "target_word": group["target_word"].iloc[0],
-                "human_transcript_kw": group["human_transcript_kw"].iloc[0],
-                "wer_human_kw": group["wer_human_kw"].iloc[0],
-                "entropy_kw_est_var": wrapper(torch.var)(group["entropy_kw_est"]),
-                "mtd_var": wrapper(torch.var)(group["mtd"]),
-            })
+        print("Creating/Loading the grouped dataframe...", end="")
+        if file_name_grouped_df.exists():
+            print("Load df from disk...")
+            grouped_df: pd.DataFrame = pd.read_pickle(file_name_grouped_df)
+        else:
 
-        print("Creating the grouped dataframe...", end="")
-        with catch_time() as t:
-            grouped_df: pd.DataFrame = grouped_df.apply(compute_stats).reset_index()
+            def compute_stats(group: pd.DataFrame):
+
+                return pd.Series({
+                    "snr": group["snr"].iloc[0],
+                    "audio_path": group["audio_path"].iloc[0],
+                    "target_word": group["target_word"].iloc[0],
+                    "reference": group["reference"].iloc[0],
+                    "human_transcript_kw": group["human_transcript_kw"].iloc[0],
+                    "wer_human_kw": group["wer_human_kw"].iloc[0],
+                    "entropy_kw_est_var": wrapper(torch.var)(group["entropy_kw_est"]),
+                    "mtd_var": wrapper(torch.var)(group["mtd"]),
+                    "mtd_var_raw": group["mtd"],
+                    "machine_transcripts": group["machine_transcript"],
+                })
+
+            grouped_df = df_single_run.groupby("internal_sample_id")
+
+            with catch_time() as t:
+                print("Create df_grouped...")
+                grouped_df: pd.DataFrame = grouped_df.apply(compute_stats).reset_index()
+                grouped_df.to_pickle(file_name_grouped_df)
 
         print(f"took: {t():.2f} s.")
 
@@ -844,13 +860,17 @@ def evaluate_forced_alignment_run(
 
     dir_disp_plots = get_results_dir(output_path) / vocab_dir / "plots" / "dispersion"
     dir_disp_plots.mkdir(exist_ok=True, parents=True)
-    dispersion_n = ["dispersion_kw_n_is_2",
-     "dispersion_kw_n_is_3",
-     "dispersion_kw_n_is_4",
-     "dispersion_kw_n_is_5",
-     "dispersion_kw_n_is_6",
-     "dispersion_kw_n_is_7",
-     "dispersion_kw_n_is_8", ]
+    dispersion_n = [
+     ["dispersion_kw_n_is_2"],
+     ["dispersion_kw_n_is_3"],
+     ["dispersion_kw_n_is_4"],
+     ["dispersion_kw_n_is_5"],
+                    ]
+    if not is_avsec:
+        dispersion_n.extend(
+     (["dispersion_kw_n_is_6"],
+     ["dispersion_kw_n_is_7"],
+     ["dispersion_kw_n_is_8"]))
 
     CorrelationManager.calculate_and_save_correlations(df=grouped_df, metrics=dispersion_n, save_dir=dir_disp_plots)
 
@@ -868,26 +888,18 @@ def evaluate_forced_alignment_run(
             col_compare_against_ref_kw="human_transcript_kw",
             special_metric="spearman_correlation",
             output_path=dir_disp_plots)
-        dispersion_n = [
-            ["dispersion_kw_n_is_2"],
-         ["dispersion_kw_n_is_3"],
-         ["dispersion_kw_n_is_4"],
-         ["dispersion_kw_n_is_5"],
-         ["dispersion_kw_n_is_6"],
-         ["dispersion_kw_n_is_7"],
-         ["dispersion_kw_n_is_8"],
-        ]
+
         build_predictors(df=grouped_df, metrics_list=dispersion_n, output_path=dir_disp_plots)
 
     else:
         plot_x_to_snr(
             df=grouped_df,
-            plotting_attribute="dispersion_kw",
+            plotting_attribute="dispersion_kw_n_is_4",
             # col_label="dispersion",
             # box_or_bar="bar",
             output_path=dir_disp_plots)
 
-        build_predictors(df=grouped_df, metrics_list=[["dispersion_kw"]], output_path=dir_disp_plots,
+        build_predictors(df=grouped_df, metrics_list=dispersion_n, output_path=dir_disp_plots,
                          is_avsec=config.data.test_split.dataset_type == avesc2_enhanced)
 
 def calculate_changing_words(group: pd.DataFrame) -> int:
@@ -1294,7 +1306,7 @@ def get_data(
                 #calculate mean temporal distance
                 mean_temporal_distance.append(MetricWrapper.calculate_mtd(posteriors_no_nan))
 
-                # calculate mtd with different
+                # calculate mtd with different delta
                 tmp_mtd_with_delta_t = {
                     i: MetricWrapper.calculate_mtd_with_stride(
                         decoded_tokens_with_blanks=decoded_tokens_with_timestamps,
@@ -1514,19 +1526,21 @@ def get_data(
         machine_transcript_kw_est: list[list[str | None]] = []
         normalized_decoded_tokens_without_timestamps_list: list[list[str | None]] = []
         mean_temporal_distance = []
+        mtd_different_delta_t: list[dict | None] = []
         # for time_alignments
         # for tad
         # for Laptev / Ginsburg confidence
         laptev: list = []
         laptev_kw_est: list = []
         laptev_alpha: list[dict] = []
-        laptev_alpha_kw_fixed: list[list[dict]] = []
+        laptev_alpha_kw_est: list[list[dict]] = []
 
         no_transcript_counter = 0
 
         nan_posterior_counter = 0
         nan_kw_posterior_counter_est = 0
 
+        counter = 0
         for index, row in tqdm(df.iterrows(), total=len(df), smoothing=0):
 
             transcript_exists = row["machine_transcript"] != ""
@@ -1541,6 +1555,11 @@ def get_data(
                 laptev.append(torch.nan)
                 laptev_kw_est.append([torch.nan])
 
+
+                mtd_different_delta_t.append(None)
+
+                laptev_alpha_kw_est.append([None])
+
                 laptev_alpha.append({k: {"min": torch.nan, "mean": torch.nan} for k in alpha_values})
 
                 continue
@@ -1553,12 +1572,14 @@ def get_data(
                     row["logprobs_path"]).name
                 logprob_tensor = torch.load(logprob_path)
 
+                logprobs_with_timestamps_or_blanks = logprob_tensor.clone().detach()
                 ## rm timestamp tokens or BLANK tokens
                 logprob_tensor = logprob_tensor[no_timestamp_idx]
+
                 decoded_tokens_without_timestamp_tokens = [t for t, b in
                                                            zip(decoded_tokens_with_timestamps, no_timestamp_idx) if
                                                            b]
-                del decoded_tokens_with_timestamps
+                #del decoded_tokens_with_timestamps
 
                 posteriors = logprob_tensor.exp()
                 del logprob_tensor
@@ -1585,6 +1606,16 @@ def get_data(
                 # calculate mean temporal distance
                 mean_temporal_distance.append(MetricWrapper.calculate_mtd(posteriors_no_nan))
 
+                # calculate mtd with different delta
+                tmp_mtd_with_delta_t = {
+                    i: MetricWrapper.calculate_mtd_with_stride(
+                        posteriors=posteriors_no_nan,
+                        delta_t=i,
+                    ) for i in mtd_delta_t_list
+                }
+                mtd_different_delta_t.append(tmp_mtd_with_delta_t)
+
+
                 # calculate microscopic and macroscopic entropy
                 entropies_per_token = torch.full(size=(len(posteriors),), fill_value=torch.nan).to(device)
                 entropies_per_token[~nan_mask] = Categorical(probs=posteriors_no_nan).entropy().to(device)
@@ -1602,6 +1633,11 @@ def get_data(
                     alpha_values}
                 laptev_alpha.append(
                     {k: {"min": v.min(), "mean": v.mean()} for k, v in laptev_per_token_alpha.items()})
+
+                laptev_reversed = [
+                    {key: values[i] for key, values in laptev_per_token_alpha.items()}
+                    for i in range(len(next(iter(laptev_per_token_alpha.values()))))
+                ]
 
                 del posteriors, posteriors_no_nan
 
@@ -1638,6 +1674,14 @@ def get_data(
                                                                 return_idx=True))
                 assert len(estimated_transcript_kw_idx_per_word) == 1
 
+                tmp_kw_laptev_alpha: list[dict | None] = pick_correct_token_values(
+                    value_per_token=laptev_reversed,
+                    kw_indexes=estimated_transcript_kw_idx_per_word,
+                    aggr="laptev",
+                    words_to_token_idx=words_to_token_idx)
+
+                laptev_alpha_kw_est.append(tmp_kw_laptev_alpha)
+
                 estimated_transcript_kw: list[str | None] = [None if idx is None else words[idx] for idx in
                                                              estimated_transcript_kw_idx_per_word]
 
@@ -1670,8 +1714,11 @@ def get_data(
         df["machine_transcript_kw_est"] = machine_transcript_kw_est
         df["entropy_kw_est"] = entropy_kw_est
         df["mtd"] = mean_temporal_distance
+        df["mtd_different_delta_t"] = mtd_different_delta_t
+        df["laptev_alpha_kw_est"] = laptev_alpha_kw_est
+
         df["normalized_decoded_tokens_without_timestamps"] = normalized_decoded_tokens_without_timestamps_list
-        df["laptev_alpha_kw_fixed"] = laptev_alpha_kw_fixed
+        #df["laptev_alpha_kw_fixed"] = laptev_alpha_kw_fixed
         del (macroscopic_entropy, machine_transcript_kw_est_idx, machine_transcript_kw_est, entropy_kw_est)
 
 
@@ -1729,7 +1776,10 @@ def get_grouped_forced_align_df(df_forced_alignment_run: pd.DataFrame, output_pa
             "snr": group["snr"].iloc[0],
             "target_word": group["target_word"].iloc[0],
             "wer_human_kw": group["wer_human_kw"].iloc[0],
-            "dispersion_kw": MetricWrapper.calculate_dispersion_avsec(group),
+            "dispersion_kw_n_is_2": MetricWrapper.calculate_dispersion_avsec(group, n=2),
+            "dispersion_kw_n_is_3": MetricWrapper.calculate_dispersion_avsec(group, n=3),
+            "dispersion_kw_n_is_4": MetricWrapper.calculate_dispersion_avsec(group, n=4),
+            "dispersion_kw_n_is_5": MetricWrapper.calculate_dispersion_avsec(group, n=5),
             "model_type": group["model_type"].iloc[0],
         })
 

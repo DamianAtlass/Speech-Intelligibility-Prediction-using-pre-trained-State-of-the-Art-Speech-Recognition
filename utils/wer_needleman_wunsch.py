@@ -104,7 +104,7 @@ def needlemann_wunsch(reference: list[str], transcript: list[str]):
 
 ######## own additions ############
 
-def wer_needleman_wunsch(references: list[str], transcripts: list[str]) -> float | int:
+def wer_needleman_wunsch(references: list[str], transcripts: list[str], return_counted_values = False) -> float | int:
     """
 
     references, list[str]: objects in references represent a sequence to be aligned. Example ["A nice house", "A cool boat"]
@@ -113,8 +113,8 @@ def wer_needleman_wunsch(references: list[str], transcripts: list[str]) -> float
     Splits both at spaces. Doesn't normalize.
     :return:
     """
-    assert isinstance(references, list) or isinstance(transcripts, pd.arrays.ArrowStringArray)
-    assert isinstance(transcripts, list) or isinstance(transcripts, pd.arrays.ArrowStringArray)
+    assert isinstance(references, (list, pd.arrays.ArrowStringArray, pd.Series))
+    assert isinstance(transcripts, (list, pd.arrays.ArrowStringArray, pd.Series))
     assert isinstance(references[0], str) if len(references) else True , "references needs to be list[str]"
     assert isinstance(transcripts[0], str) if len(transcripts) else True, "transcripts needs to be list[str]"
     references = [o.split() for o in references]
@@ -128,10 +128,13 @@ def wer_needleman_wunsch(references: list[str], transcripts: list[str]) -> float
         deletions += d
         insertions += i
         substitutions += s
-    try:
-        return (substitutions + insertions + deletions) / total_elements
-    except ZeroDivisionError:
-        return np.nan
+    if return_counted_values:
+        return total_elements, deletions, insertions, substitutions
+    else:
+        try:
+            return (substitutions + insertions + deletions) / total_elements
+        except ZeroDivisionError:
+            return np.nan
 
 def wer_needleman_wunsch_per_sample(references: list[str], transcripts: list[str]) -> list[float|int]:
     """

@@ -44,12 +44,11 @@ class MetricWrapper:
         return dispersion_values
 
     @classmethod
-    def calculate_dispersion_avsec(cls, rows_single_audio: pd.DataFrame):
+    def calculate_dispersion_avsec(cls, rows_single_audio: pd.DataFrame, n):
         if len(rows_single_audio) == 1:
             # empty transcript
             return torch.nan
 
-        rows_single_audio["avg_logprob"] = np.exp(rows_single_audio["avg_logprob"])
         dispersion_value: float
 
         possible_keywords: set[str] = set([rows_single_audio.iloc[0]["target_word"], *(rows_single_audio.iloc[0]["alternatives"][:-1])])
@@ -66,10 +65,10 @@ class MetricWrapper:
 
         assert len(rows_single_audio) == len(possible_keywords)
 
-        probs: list[float] = sorted(rows_single_audio["avg_logprob"],
-                                    reverse=True)  # exp applied earlier
+        probs = np.exp(rows_single_audio["avg_logprob"])
+        probs: list[float] = sorted(probs, reverse=True)
 
-        dispersion_value: float = cls.dispersion(probs)
+        dispersion_value: float = cls.dispersion(probs, n=n)
 
         return dispersion_value
 
@@ -109,19 +108,10 @@ class MetricWrapper:
         return torch.linalg.vector_norm(t[:-1] - t[1:], dim=-1).mean().item()
 
     @classmethod
-    def calculate_mtd_with_stride(cls, decoded_tokens_with_blanks, posteriors, delta_t=1, skip_blanks = True):
-        assert len(decoded_tokens_with_blanks) == posteriors.shape[0]
-        c = delta_t
-        indexes = []
-        for i, t in enumerate(decoded_tokens_with_blanks):
-            if c >= delta_t and (t != "BLANK" if skip_blanks else True):
-                c = 1
-                indexes.append(i)
-            else:
-                c += 1
-        posteriors_with_stride = posteriors[torch.tensor(indexes)]
+    def calculate_mtd_with_stride(cls, posteriors, delta_t=1):
+        #assert len(decoded_tokens_with_blanks) == posteriors.shape[0]
 
-        return cls.calculate_mtd(posteriors_with_stride)
+        return cls.calculate_mtd(posteriors[::delta_t])
 
 
 
