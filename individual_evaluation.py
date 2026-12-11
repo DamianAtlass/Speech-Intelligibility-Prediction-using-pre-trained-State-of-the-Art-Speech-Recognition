@@ -50,6 +50,15 @@ def plot_graphs():
     e_turbo_and_parakeet.barplot_x_to_snr(col_name="macroscopic_entropy", save_at="macroscopic_entropy_barplot_per_snr.png")
     e_turbo_and_parakeet.plot_corr_per_snr(col_name="macroscopic_entropy", save_at="macroscopic_entropy_corr_per_snr.png")
 
+    df_turbo_default2 = Evaluator.load_df(
+        {"name": "Whisper turbo (default)",
+         "path": "inferences/grid_bc_turbo_default_2",
+         "restricted_vocab": False, })
+    e_whisper_default2_and_finetuned = Evaluator(dataframes=[df_turbo_default2.copy(), df_turbo_finetuned.copy()],
+                                                 save_dir="whisper_default_and_finetuned")
+
+
+
     e_para_finetuned.plot_metric_macro_violin_by_human_wer(
         "macroscopic_entropy",
         save_as="macro_entr_violin_plot",
@@ -120,9 +129,15 @@ def plot_graphs():
     e_para_default_and_finetuned.plot_microscopic_x_to_snr(
         col_name="tad_kw_fixed",
         legend_text_size=10,
-        save_at="tad_fixed_finetuned_and_default.png",
+        save_at="tad_kw_fixed.png",
         ylim=3,
     )
+
+    e_whisper_default2_and_finetuned.plot_microscopic_x_to_snr(
+        col_name="tad_kw_fixed",
+        legend_text_size=10,
+        save_at="tad_kw_fixed.png"
+    ) #buggy?
 
     box_or_barplot_microscopic_x_to_snr(
         df=e_turbo_finetuned.df,
@@ -131,11 +146,6 @@ def plot_graphs():
         save_at=e_turbo_finetuned.save_dir / "tad_kw_fixed.png",
     )
 
-    e_whisper_default_and_finetuned.plot_microscopic_x_to_snr(
-        col_name="tad_kw_fixed",
-        legend_text_size=12,
-        save_at="tad_fixed_finetuned_and_default.png"
-    ) #buggy?
 
     # e_turbo_and_parakeet.plot_metric_heatmap_micro(metric_column="tad_kw_fixed",
     #                                                remove_outliers=[False, False],
@@ -170,6 +180,13 @@ def generate_correlation_summary():
         #grid para
         "inferences/grid_bc_parakeet_default",
         "inferences/grid_bc_parakeet_v4",
+        #temp
+        "inferences/grid_bc_temp0.25_turbo_v4",
+        "inferences/grid_bc_temp0.5_turbo_v4",
+        "inferences/grid_bc_temp0.75_turbo_v4",
+        "inferences/grid_bc_temp1.0_turbo_v4",
+        "inferences/grid_bc_fa_loose_fixedindex_turbo_v4",
+        "inferences/grid_bc_fa_fixed_fixedindex_turbo_v4"
         #"inferences/avsec_turbo_default",
     ]
     configs = [load_config(Path(p) / "config.yaml") for p in paths]
@@ -206,4 +223,4 @@ def plots_wip():
         #save_at=e_turbo_finetuned.save_dir / "tad_kw_fixed.png",
     )
 if __name__ == '__main__':
-    plot_graphs()
+    generate_correlation_summary()
