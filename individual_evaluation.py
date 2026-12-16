@@ -31,10 +31,10 @@ def plot_graphs():
 
     e_whisper_default_and_finetuned = Evaluator(dataframes=[df_turbo_default, df_turbo_finetuned], save_dir="whisper_default_and_finetuned")
 
-    e_whisper_default_and_finetuned.plot_training_progress(save_at="whisper_training_progress.png")
+    e_whisper_default_and_finetuned.plot_training_progress(save_at="whisper_training_progress.png", in_percent=True)
 
     e_para_default_and_finetuned = Evaluator(dataframes=[df_para_default, df_para_finetuned], save_dir="para_default_and_finetuned")
-    e_para_default_and_finetuned.plot_training_progress(save_at="para_training_progress.png")
+    e_para_default_and_finetuned.plot_training_progress(save_at="para_training_progress.png", in_percent=True)
 
     e_turbo_finetuned = Evaluator(dataframes=[df_turbo_finetuned], save_dir="singular_turbo")
     e_turbo_finetuned.calculate_stoi_corr()
@@ -44,7 +44,7 @@ def plot_graphs():
 
     e_turbo_and_parakeet = Evaluator([df_turbo_finetuned, df_para_finetuned], save_dir="singular_turbo_and_parakeet")
 
-    e_turbo_and_parakeet.barplot_x_to_snr(col_name="wer_machine", plot_human_wer=True, save_at="wer_machine_and_humans.png")
+    e_turbo_and_parakeet.barplot_x_to_snr(col_name="wer_machine", plot_human_wer=True, save_at="wer_machine_and_humans.png", in_percent=True)
 
     #entropy
     e_turbo_and_parakeet.barplot_x_to_snr(col_name="macroscopic_entropy", save_at="macroscopic_entropy_barplot_per_snr.png")
@@ -214,13 +214,13 @@ def plots_wip():
          "path": "inferences/parakeet_dummy_2",
          "restricted_vocab": False, })
 
-    e_turbo_finetuned = Evaluator(dataframes=[df_turbo_finetuned], save_dir="singular_turbo")
+    e_turbo_finetuned = Evaluator(dataframes=[df_turbo_finetuned], save_dir="wip")
 
     box_or_barplot_microscopic_x_to_snr(
         df=e_turbo_finetuned.df,
         col_name="entropy_kw_est",
         y_lim=3,
-        #save_at=e_turbo_finetuned.save_dir / "tad_kw_fixed.png",
+        save_at=e_turbo_finetuned.save_dir / "wip.png",
     )
 if __name__ == '__main__':
-    generate_correlation_summary()
+    plot_graphs()

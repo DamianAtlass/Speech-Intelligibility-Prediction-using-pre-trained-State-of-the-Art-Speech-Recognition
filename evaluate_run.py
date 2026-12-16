@@ -33,7 +33,7 @@ rows_prediction_normal = [
     ["entropy_kw_from_time_align", "tad_kw"],
 ]
 
-avsec = [
+avsec_metric_list = [
     ["entropy_kw_est"],
     #["laptev_kw_est"],
 

@@ -394,7 +394,8 @@ def plot_wer_to_snr(
         align_info_str = ", derived from search"
     kw_info_str = f" (keywords only{align_info_str})" if "kw" in ref_col else ""
     figure_title = f"WER of humans vs WER of machine transcripts{kw_info_str}{f"by {shifting_attribute_label}" if shifting_attribute_label else ""}"
-    plt.suptitle(wrap_text(figure_title))
+    if not save_at and not output_path:
+        plt.suptitle(wrap_text(figure_title))
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
     plt.ylabel("Average WER in %")
@@ -447,7 +448,8 @@ def plot_x_to_snr(df: pd.DataFrame,
         plt.plot(positions, mv, marker="x", label=l)
 
     figure_title = f"{get_label(plotting_attribute)} for {shifting_attribute_label or shifting_attribute}"
-    plt.suptitle(figure_title)
+    if not save_at and not output_path:
+        plt.suptitle(figure_title)
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
     plt.ylabel(get_label(plotting_attribute))
@@ -528,7 +530,10 @@ def plot_microscopic_x_to_snr(df: pd.DataFrame,
 
 
     figure_title = f"Average {y_axis_label or col_label or get_label(col_name)} of keywords {"(derived from time alignments)" if "from_time_align" in col_name else ""}"
-    plt.suptitle(wrap_text(figure_title))
+
+    print("not save_at and not output_path", not save_at and not output_path)
+    if not save_at and not output_path:
+        plt.suptitle(wrap_text(figure_title))
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
     plt.ylabel(f"microscopic {y_axis_label or col_label or get_label(col_name)}")
@@ -552,6 +557,7 @@ def plot_corr_per_snr(df: pd.DataFrame,
                     shifting_attribute_label: str = None,
                     output_path: Path|None = None,
                     save_at: Path | None = None,
+                    legend_pos = None,
                   ):
     list_shifting_attribute: list = list(df[shifting_attribute].unique())
     x_labels = get_x_labels(df["snr"].unique())
@@ -578,13 +584,14 @@ def plot_corr_per_snr(df: pd.DataFrame,
         plt.plot(positions, v, marker="x", label=l)
 
     figure_title = f"Correlation of {get_label(col_name)} for {shifting_attribute_label or shifting_attribute}"
-    plt.suptitle(figure_title)
+    if not save_at and not output_path:
+        plt.suptitle(figure_title)
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
     plt.ylabel(f"Spearman correlation for {get_label(col_name, l="short")}")
     plt.grid()
     #plt.ylim(0)
-    plt.legend(loc="upper right")
+    plt.legend(loc="upper right" if legend_pos is None else legend_pos)
 
     if output_path:
         plt.savefig(output_path / f'{figure_title.replace("\n", "")}.png', bbox_inches="tight")
@@ -702,7 +709,8 @@ def box_or_barplot_microscopic_x_to_snr(
         plt.legend(handles=[Patch(facecolor=c, alpha=0.7, label=kw) for kw, c in zip(grid_kw_labels, kw_colors)])
 
     figure_title = f"Average {col_label} of keywords {"(derived from time alignments) " if "from_time_align" in col_name else ""}grouped by reference keywords"
-    plt.suptitle(wrap_text(figure_title))
+    if not save_at and not output_path:
+        plt.suptitle(wrap_text(figure_title))
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
     plt.ylabel(f"microscopic {y_axis_label or col_label}")
@@ -725,6 +733,7 @@ def barplot_x_to_snr(
         y_axis_label: str = None,
         output_path: Path = None,
         save_at: Path = None,
+        in_percent=False,
 
 ):
     """
@@ -755,6 +764,10 @@ def barplot_x_to_snr(
         values["mean"].append(torch.tensor(mean_values_per_df))
         values["std"].append(torch.tensor(std_values_per_df))
 
+    scale = 100 if in_percent else 1
+    values["mean"] = [m * scale for m in values["mean"]]
+    values["std"] = [s * scale for s in values["std"]]
+
     positions = np.arange(len(x_labels))
     n_groups = len(list_shifting_attribute)
     width = 0.8 / n_groups
@@ -776,10 +789,11 @@ def barplot_x_to_snr(
 
     plt.legend()
     figure_title = f"Average {col_label if col_label else get_label(col_name)}"
-    plt.suptitle(wrap_text(figure_title))
+    if not save_at and not output_path:
+        plt.suptitle(wrap_text(figure_title))
     plt.xticks(positions, x_labels)
     plt.xlabel("SNR")
-    plt.ylabel(f"{y_axis_label or col_label or get_label(col_name)}")
+    plt.ylabel(f"{y_axis_label or col_label or get_label(col_name)}{" (%)" if in_percent else ""}")
     plt.ylim(0)
 
 
@@ -1010,6 +1024,7 @@ def barplot_finetuning_progress(
         shifting_attribute_label = None,
         save_at: Path = None,
         output_path: Path = None,
+        in_percent=False,
 ):
     """
     Regular plot for unspecific columns to (line)plot for each SNR.
@@ -1050,6 +1065,11 @@ def barplot_finetuning_progress(
         values_means.append(values_per_snr)
 
     data = np.array(values_means)  # shape (2, 12, 3)
+
+    scale = 100 if in_percent else 1
+    data = data * scale
+    human_wers = [[v * scale for v in row] for row in human_wers]
+
     n0, n1, n2 = data.shape
     from matplotlib.colors import to_rgb
 
@@ -1074,11 +1094,11 @@ def barplot_finetuning_progress(
                label=grid_kw_labels[k] if n2==3 else "target wort")
 
         human_x = [o+ 0.25 * (k-1) for o in range(len(x_labels))]
-        ax.scatter(human_x, [o[k] for o in human_wers], color="black", s=30, zorder=5, label="Human score" if k==0 else None)
+        ax.scatter(human_x, [o[k] for o in human_wers], color="black", marker="x", s=30, zorder=5, label="Human score" if k==0 else None)
 
     ax.set_xticks(x)
     ax.set_xticklabels(x_labels)
-    ax.set_ylabel("WER")
+    ax.set_ylabel("WER (%)")
     ax.set_xlabel("SNR")
     ax.legend()
     ax.grid(axis="y", alpha=0.3, zorder=0)
@@ -1223,7 +1243,8 @@ def violin_plot_macro(df: pd.DataFrame, metric_column: str, save_as: str, ylim=N
 
     plt.xlabel("Human WER and number of observations")
     plt.ylabel(get_label(metric_column, l="short"))
-    plt.title(f"{get_label(metric_column)} per WER of human listeners")
+    if not save_as:
+        plt.title(f"{get_label(metric_column)} per WER of human listeners")
     plt.xticks(labels=x_labels, ticks=range(len(x_labels)))
     plt.tight_layout()
     plt.ylim(ylim[0], ylim[1])
@@ -1451,7 +1472,8 @@ def plot_human_data_micro(
             )
     plt.xlabel("SNR")
     plt.ylabel("WER in %")
-    plt.title(f"Microscopic WER")
+    if not save_at:
+        plt.title(f"Microscopic WER")
     plt.xticks(labels=x_labels, ticks=range(len(x_labels)))
 
     plt.xlabel("SNR")
@@ -1508,7 +1530,8 @@ def plot_corr_over_snr(df, col_name, shifting_attibute="name",
     ax.axhline(0, color="black", lw=1, ls="-")
     ax.set_xlabel("SNR", fontsize=12)
     ax.set_ylabel(f"Spearman correlation", fontsize=12)
-    ax.set_title(f"Correlation of '{col_name}' with human keyword error vs. SNR")
+    if not save_at:
+        ax.set_title(f"Correlation of '{col_name}' with human keyword error vs. SNR")
     ax.set_xticks(xpos)
     ax.set_xticklabels(get_x_labels(snr_levels))
     ax.tick_params(axis="both", labelsize=14)

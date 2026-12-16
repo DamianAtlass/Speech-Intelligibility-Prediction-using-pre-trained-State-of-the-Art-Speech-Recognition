@@ -85,12 +85,13 @@ class Evaluator:
             shifting_attribute="name",
             output_path=self.save_dir)
 
-    def plot_training_progress(self, save_at=None):
+    def plot_training_progress(self, save_at=None, in_percent=True):
         barplot_finetuning_progress(
             df=self.df[["reference_kw", "machine_transcript_kw_est", "name", "snr", "human_transcript_kw"]],
             col_label="foo",
             shifting_attribute="name",
             save_at=self.save_dir/save_at if save_at else None,
+            in_percent=in_percent,
         )
 
     def calculate_stoi_corr(self):
@@ -134,10 +135,13 @@ class Evaluator:
     def plot_metric_macro_violin_by_human_wer(self, metric_column: str, save_as = None, ylim=None):
         violin_plot_macro(self.df, metric_column, save_as=self.save_dir/save_as if save_as else None, ylim=ylim)
 
-    def plot_corr_per_snr(self, col_name, save_at=None):
-        plot_corr_per_snr(self.df, col_name=col_name, shifting_attribute="name", save_at=self.save_dir/save_at if save_at else None)
+    def plot_corr_per_snr(self, col_name, save_at=None, legend_pos=None):
+        plot_corr_per_snr(self.df, col_name=col_name,
+                          shifting_attribute="name",
+                          save_at=self.save_dir/save_at if save_at else None,
+                          legend_pos=legend_pos)
 
-    def barplot_x_to_snr(self, col_name: str, save_at=None, plot_human_wer=False, shifting_attribute="name"):
+    def barplot_x_to_snr(self, col_name: str, save_at=None, plot_human_wer=False, shifting_attribute="name", in_percent=False):
         df = self.df[[col_name, "snr", shifting_attribute, "wer_human_kw"] if plot_human_wer else [col_name, "snr", shifting_attribute]]
         if plot_human_wer:
             assert col_name == "wer_machine"
@@ -156,6 +160,7 @@ class Evaluator:
             shifting_attribute=shifting_attribute,
             save_at=self.save_dir/save_at if save_at else None,
             y_axis_label= "WER" if plot_human_wer else None,
+            in_percent=in_percent,
         )
 
     def plot_microscopic_x_to_snr(self,
