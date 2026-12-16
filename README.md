@@ -35,8 +35,12 @@ sudo apt-get install ffmpeg
 ```
 ### pip and venv
 
-Self explanitory.
+Self explanitory. Install the packages from requirement.txt. IF models are to be tuned or if a transcription
+is supposed to be done with the modified packages, they need to be cloned and installed via pip: 
+https://github.com/DamianAtlass/sip_whisper
+https://github.com/DamianAtlass/sip-nemo-speech
 
+The packages had to be installed with the -e option for me to work together with this repository.
 
 ```bash
 python3 -m venv .venv
@@ -54,8 +58,9 @@ pip install -e /path/to/sip-nemo-toolkit/
 It is required to set up a .env file, the .env_template can be used as a template. Remember to rename the final file.
 
 ### Required data
-
-Clean grid is downloaded automatically if used. Data regarding the GridIntelligibilityDatabase need to be moved into /project_root/datasets like this:
+(only needed if experiments/fine-tuning is to be conducted)
+Clean grid is downloaded automatically if used (this might be currently buggy due the the resource maybe not being onlien anymore).
+Data regarding the GridIntelligibilityDatabase need to be moved into /project_root/datasets like this:
 Update: resource to download whisper from might be down
 ```bash
 cd /project_root/datasets
@@ -75,19 +80,19 @@ The file exists, because pytest that run cuda won't run in a chain and will get 
 
 Run the tests with:
 ```bash
-bash my_pytest
+pytest # runs only the regular tests
+
+bash my_pytest #runs the regular tests AND the tests for the fine-tuning, which takes a lot longer
 ```
-Some tests may get stuck if the machine it runs on is connected the internet via a VPN.
 
+## Running the evaluation scripts
+Those scripts were mostly used the generate the plots but also the gather detailed 
+information about the characteristics of the collected data.
+For the evaluation scipts, the experiment data is needed.
 
-unpack cpc datasets
+Copy the dataframes which keep the distilled experiment data:
+
 ```bash
-tar -xf clarity_CPC3_demo_data.v1_0.tar.gz
-find . -name "._*" -delete
+# while being in the project root directors:
+cp -r /mtec/public/damian/configs_and_dfs/inferences .
 ```
-
-unrelated notes todo remove:
-nohup:
-
-
-nohup COMMAND > out.log 2>&1 &
