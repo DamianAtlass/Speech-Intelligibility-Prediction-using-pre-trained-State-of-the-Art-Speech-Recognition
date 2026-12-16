@@ -65,7 +65,7 @@ def nemo_sandbox():
 
     print(result[0].text)
 
-def run_once():
+def construct_datasets():
     # get BC with unique audio files
     grid_bc_save_dataset_with_unique_audio_samples()
 

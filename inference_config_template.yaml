@@ -4,16 +4,16 @@ data:
     train_split: null
     val_split: null
     test_split:
-        dataset_type: grid_bc
-        path: datasets/grid_bc_unique_audios
-        start: 0
+        dataset_type: grid_bc # grid, grid_bc or avsec2_enhanced
+        path: datasets/grid_bc_unique_audios # can point to a specific directory in datasets with (for example) filtered audio files
+        start: 0 # can be a starting index of float (percentage)
         end: 500
-        noise: false
-        scaling: 1.0
+        noise: false # add noise as a transformation
+        scaling: 1.0 # does nothing if kept at 1
 model:
     name: whisper
     model_type: base
-    path: finetuned_models/base_exp
+    path: #finetuned_models/turbo_v4
 debug: true
 extract_logprobs: true #always true
 word_timestamps: true #always true, no effect on Parakeet
@@ -21,8 +21,8 @@ beam_size: 5 # always 5 in my experiments but for temperature runs (set to 1), n
 subword_timestamps: true # false for avsec, true for grid, no influence on parakeet
 merge_punctuations: false # always false
 
-temperature: 0
-runs_per_sample: 1
+temperature: 0 #0 == off
+runs_per_sample: 1 # only needed for temperature runs
 
-forced_alignment: other_tokens_fixed
+forced_alignment: false #other_tokens_fixed
 forced_alignment_get_kw_from_fixed_index: true
